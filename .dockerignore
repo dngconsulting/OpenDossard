@@ -16,3 +16,6 @@ coverage
 Dockerfile
 tslint.json
 nodemon.json
+
+# Seeds SQL (od.sh installdb) : inutiles dans les images
+services/api-v2/sql

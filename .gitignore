@@ -8,9 +8,8 @@ var
 .idea/
 .idea/*
 **/.DS_Store
-/services/api/src/coverage/
 /node_modules/
-services/webapp/debug.log
+services/api-v2/sql/init/all.sql
 **/public/workbox-*.js
 **/public/sw.js
 **/public/worker-*.js
