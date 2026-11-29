@@ -281,7 +281,7 @@ jobs:
             # ce qui masquait les bugs de pull non-sync (bug 2026-05-10 en
             # `release=no` sur PREPROD).
 
-            # Start/restart v2 services + monitoring (v1 remains untouched)
+            # Start/restart v2 services + monitoring
             docker compose -f docker-compose.prod.yml up -d api-v2 webapp-v2 netdata
 
             # Restart nginx with new config

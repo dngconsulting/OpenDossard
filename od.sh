@@ -6,8 +6,6 @@ goprod() {
     docker compose -f docker-compose.prod.yml pull
     echo "Lancement des conteneurs"
     docker compose -f docker-compose.prod.yml up -d --force-recreate --remove-orphans
-    echo "Verification du conteneur api_webpp"
-    docker inspect api_webapp
     docker image prune --all --force &
 }
 
@@ -22,37 +20,6 @@ stop() {
 restart() {
     stop
     start
-}
-
-clean() {
-    rm -rf ./services/api/node_modules/
-    rm -rf ./services/webapp/node_modules/
-}
-
-install() {
-    docker-compose run --rm -v "$HOME/.npm:/root/.npm" api npm install
-    docker-compose run --rm -v "$HOME/.npm:/root/.npm" webapp npm install
-}
-
-# usage :
-#       od installci                  # install all
-#       od installci api|webapp       # install api or webapp only
-installci() {
-    if [ -z "$1" ]
-    then
-        docker-compose run --rm -v "$HOME/.npm:/root/.npm" api npm ci
-        docker-compose run --rm -v "$HOME/.npm:/root/.npm" webapp npm ci
-    else
-        docker-compose run --rm -v "$HOME/.npm:/root/.npm" $1 npm ci
-    fi
-}
-
-installciwebapp() {
-    docker-compose run --rm -v "$HOME/.npm:/root/.npm" webapp npm ci
-}
-
-installciapi() {
-    docker-compose run --rm -v "$HOME/.npm:/root/.npm" api npm ci
 }
 
 log() {
@@ -82,14 +49,10 @@ EOM
 
 installdb() {
     dropdb
-    cat services/api/sql/init/* > services/api/sql/init/all.sql
-    docker cp services/api/sql/init/all.sql dossarddb:/all.sql
+    cat services/api-v2/sql/init/* > services/api-v2/sql/init/all.sql
+    docker cp services/api-v2/sql/init/all.sql dossarddb:/all.sql
     docker exec dossarddb psql -U dossarduser dossarddb -f '/all.sql'
-    rm services/api/sql/init/all.sql
-}
-
-buildsdk() {
-    cd services/webapp/sdk && . ./build.sh
+    rm services/api-v2/sql/init/all.sql
 }
 
 $@
