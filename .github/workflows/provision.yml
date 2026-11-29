@@ -1,0 +1,120 @@
+name: Provision serveur
+run-name: "Provision → ${{ inputs.envname }}${{ inputs.dry_run && ' (simulation)' || '' }}"
+
+# Installe ou remet d'équerre un serveur : socle Docker, certificat TLS,
+# sauvegardes, tâches planifiées. Tout est décrit dans infra/ ; ce workflow
+# copie ce dossier sur le serveur et y lance infra/provision.sh.
+#
+# Ne déploie PAS l'application : lancer deploy-v2.yml ensuite.
+#
+# Secrets d'environnement utilisés en plus de ceux de deploy-v2.yml :
+#   GANDI_LIVEDNS_TOKEN (ou GANDI_LIVEDNS_KEY) — émission du certificat,
+#                        seulement sur une machine qui n'en a pas encore ;
+#   BACKUP_FTP_PASSWORD — FTP Dedibackup (sauvegardes et logs console), PROD.
+
+on:
+  workflow_dispatch:
+    inputs:
+      envname:
+        type: choice
+        description: Serveur cible
+        options:
+          - TEST
+          - PREPROD
+          - PROD
+        required: true
+      dry_run:
+        type: boolean
+        description: Simulation (affiche les changements sans rien modifier)
+        default: true
+      branch:
+        type: string
+        description: Branche dont on prend infra/ (défaut = branche courante)
+        required: false
+        default: ''
+
+permissions:
+  contents: read
+
+concurrency:
+  group: provision-${{ inputs.envname }}
+  cancel-in-progress: false
+
+jobs:
+  provision:
+    name: Provision ${{ inputs.envname }}
+    runs-on: ubuntu-latest
+    environment: ${{ inputs.envname }}
+    timeout-minutes: 30
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+        with:
+          ref: ${{ inputs.branch || github.ref_name }}
+
+      - name: Provisionner via SSH
+        env:
+          ENVNAME: ${{ inputs.envname }}
+          DRY_RUN: ${{ inputs.dry_run }}
+          SSH_HOST: ${{ secrets.HOSTNAME }}
+          SSH_USERNAME: ${{ secrets.SSH_USERNAME }}
+          SSH_PORT: ${{ secrets.SSH_PORT }}
+          SSH_PRIVATE_KEY: ${{ secrets.SSH_PRIVATE_KEY }}
+          SSH_PASSPHRASE: ${{ secrets.SSH_PASSPHRASE }}
+          POSTGRES_DB: ${{ secrets.POSTGRES_DB }}
+          POSTGRES_USER: ${{ secrets.POSTGRES_USER }}
+          POSTGRES_PASSWORD: ${{ secrets.POSTGRES_PASSWORD }}
+          GANDI_LIVEDNS_TOKEN: ${{ secrets.GANDI_LIVEDNS_TOKEN }}
+          GANDI_LIVEDNS_KEY: ${{ secrets.GANDI_LIVEDNS_KEY }}
+          BACKUP_FTP_PASSWORD: ${{ secrets.BACKUP_FTP_PASSWORD }}
+        run: |
+          set -euo pipefail
+          umask 077
+
+          case "$ENVNAME" in
+            TEST | PREPROD | PROD) ;;
+            *) echo "envname invalide" >&2; exit 1 ;;
+          esac
+          args="$ENVNAME"
+          if [ "$DRY_RUN" = "true" ]; then args="$args --dry-run"; fi
+
+          # Charge utile : infra/ + un fichier de secrets, lu puis effacé par
+          # provision.sh. %q écrit chaque valeur sous une forme que bash relit
+          # à l'identique ; rien ne passe par la ligne de commande.
+          payload="$RUNNER_TEMP/payload"
+          mkdir -p "$payload"
+          cp -R infra "$payload/infra"
+          for var in POSTGRES_DB POSTGRES_USER POSTGRES_PASSWORD GANDI_LIVEDNS_TOKEN GANDI_LIVEDNS_KEY BACKUP_FTP_PASSWORD; do
+            if [ -n "${!var:-}" ]; then
+              printf '%s=%q\n' "$var" "${!var}"
+            fi
+          done > "$payload/secrets.env"
+
+          # Clé SSH chargée dans un agent (avec sa phrase secrète si elle en a une).
+          key="$RUNNER_TEMP/deploy_key"
+          printf '%s\n' "$SSH_PRIVATE_KEY" > "$key"
+          eval "$(ssh-agent -s)" > /dev/null
+          if [ -n "${SSH_PASSPHRASE:-}" ]; then
+            askpass="$RUNNER_TEMP/askpass"
+            printf '#!/bin/sh\nprintf "%%s\\n" "$SSH_PASSPHRASE"\n' > "$askpass"
+            chmod 700 "$askpass"
+            SSH_ASKPASS="$askpass" SSH_ASKPASS_REQUIRE=force ssh-add "$key" < /dev/null
+          else
+            ssh-add "$key"
+          fi
+          rm -f "$key"
+
+          # Côté serveur : dossier temporaire privé, supprimé dans tous les cas.
+          remote='set -e; d="$(mktemp -d)"; trap "rm -rf \"$d\"" EXIT; tar -xzf - -C "$d"; bash "$d/infra/provision.sh" '"$args"' --secrets "$d/secrets.env"'
+
+          tar -czf - -C "$payload" . | ssh \
+            -p "${SSH_PORT:-22}" \
+            -o BatchMode=yes \
+            -o StrictHostKeyChecking=accept-new \
+            -o ConnectTimeout=20 \
+            "$SSH_USERNAME@$SSH_HOST" "$remote"
+
+      - name: Nettoyage
+        if: always()
+        run: rm -rf "$RUNNER_TEMP/payload" "$RUNNER_TEMP/deploy_key" "$RUNNER_TEMP/askpass"

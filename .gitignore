@@ -3,6 +3,8 @@
 config/prod.env
 config/dev.env
 prod.env
+# Variables non secrètes du provisioning : à versionner malgré la règle ci-dessus.
+!infra/env/PROD.env
 var
 
 .idea/

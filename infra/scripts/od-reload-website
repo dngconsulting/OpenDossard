@@ -1,0 +1,10 @@
+#!/bin/sh
+# Appelé par acme.sh après chaque renouvellement de certificat.
+# nginx reçoit les certificats par bind-mount de FICHIERS : un fichier remplacé
+# change d'inode et le conteneur reste collé à l'ancien. Un simple reload ne
+# suffit donc pas, il faut redémarrer le conteneur.
+if docker container inspect website >/dev/null 2>&1; then
+  docker container restart website
+else
+  echo "conteneur website absent : rien à redémarrer"
+fi

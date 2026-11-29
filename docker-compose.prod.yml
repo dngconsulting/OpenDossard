@@ -105,13 +105,8 @@ services:
   # api-v2 (image dédiée Dockerfile.importer, ts-node). Même réseau → joint
   # `dossarddb` ; mêmes env DB que api-v2. 404 source → skip exit 0 (pas d'alarme).
   #
-  # Crontab de l'hôte (jeudi 03:00 Europe/Paris — fuseau épinglé pour ne pas
-  # dériver avec l'heure d'été) :
-  #   CRON_TZ=Europe/Paris
-  #   0 3 * * 4  cd /opt/opendossard && docker compose -f docker-compose.prod.yml \
-  #     --profile tools run --rm importer \
-  #     --url https://veloenfrance.fr/data-cache/agenda-randonnees/liste.json \
-  #     >> /var/log/import-ffvelo.log 2>&1
+  # Planification : cron de l'hôte, jeudi 03:00, installé par infra/provision.sh
+  # (infra/files/cron.d/opendossard-ffvelo → infra/scripts/od-import-ffvelo).
   importer:
     image: ghcr.io/dngconsulting/opendossard_importer:latest
     profiles:

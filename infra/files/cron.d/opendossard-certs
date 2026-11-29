@@ -1,0 +1,8 @@
+# Géré par infra/provision.sh — ne pas modifier sur le serveur.
+# Vérification quotidienne du certificat. acme.sh ne renouvelle que si
+# l'échéance approche, et ne redémarre nginx (od-reload-website) qu'après un
+# renouvellement effectif.
+SHELL=/bin/sh
+PATH=/usr/local/sbin:/usr/local/bin:/sbin:/bin:/usr/sbin:/usr/bin
+
+17 3 * * * root /root/.acme.sh/acme.sh --cron --home /root/.acme.sh >> /var/log/opendossard-certs.log 2>&1

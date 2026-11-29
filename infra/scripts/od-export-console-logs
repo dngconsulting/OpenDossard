@@ -1,0 +1,103 @@
+#!/usr/bin/env bash
+#
+# Export quotidien pour la console d'activité, à lancer sur l'hôte PROD.
+# Génère, pour la journée écoulée :
+#   - activity-AAAA-MM-JJ.json.gz       (logs api-v2, MESSAGE seul via -o cat)
+#   - activity-AAAA-MM-JJ.users.csv.gz  (snapshot users : id, first_name, last_name)
+# puis les uploade sur le serveur FTP (FTP_DIR) et purge les paires trop vieilles.
+#
+# Variables d'environnement requises (jamais loggées) :
+#   FTP_HOST  FTP_PORT(=21)  FTP_LOGIN  FTP_PASSWORD  FTP_DIR
+# Optionnel :
+#   PG_CONTAINER (défaut: dossarddb)   RETENTION_DAYS (défaut: 90)
+#
+# Auth FTP par MOT DE PASSE via `curl` (déjà présent, aucun outil tiers, aucune
+# clé). Mot de passe fourni par stdin (-K -) → jamais visible dans `ps`.
+# NB : Dedibackup Online.net ne supporte pas AUTH TLS → FTP clair (espace interne
+# restreint par IP). Le mot de passe transite non chiffré.
+#
+# Dépendances hôte : journalctl, docker, gzip, curl, date.
+# Installé dans /usr/local/sbin et planifié par infra/provision.sh
+# (cron : infra/files/cron.d/opendossard-console-logs, PROD seulement).
+
+set -euo pipefail
+
+log() { printf '[%s] %s\n' "$(date +%T)" "$*" >&2; }
+
+# cron ne charge NI .bashrc NI .profile : on source le fichier d'env écrit par
+# infra/provision.sh (chmod 600, contient FTP_PASSWORD). Override possible par
+# $CONSOLE_ENV_FILE.
+ENV_FILE="${CONSOLE_ENV_FILE:-/etc/opendossard/console-export.env}"
+if [ -f "$ENV_FILE" ]; then
+  set -a
+  # shellcheck disable=SC1090
+  . "$ENV_FILE"
+  set +a
+fi
+
+: "${FTP_HOST:?FTP_HOST manquant}"
+: "${FTP_LOGIN:?FTP_LOGIN manquant}"
+: "${FTP_PASSWORD:?FTP_PASSWORD manquant}"
+: "${FTP_DIR:?FTP_DIR manquant}"
+FTP_PORT="${FTP_PORT:-21}"
+PG_CONTAINER="${PG_CONTAINER:-dossarddb}"
+RETENTION_DAYS="${RETENTION_DAYS:-90}"
+
+log "curl: $(curl -V | head -1)"
+
+DATE="$(date +%F)"                       # 2026-06-19
+TMP="$(mktemp -d)"
+trap 'rm -rf "$TMP"' EXIT
+
+ACTIVITY="$TMP/activity-$DATE.json.gz"
+USERS="$TMP/activity-$DATE.users.csv.gz"
+# FTP simple : le Dedibackup Online.net ne supporte pas AUTH TLS (FTPS refusé).
+# Espace interne restreint par IP ; le mot de passe transite en clair.
+BASE="ftp://$FTP_HOST:$FTP_PORT"
+
+# Config curl commune passée par stdin (mot de passe hors ligne de commande).
+# Timeouts : ne JAMAIS pendre indéfiniment.
+curl_cfg() { printf 'user = "%s:%s"\n' "$FTP_LOGIN" "$FTP_PASSWORD"; }
+# --no-ftp-skip-pasv-ip : Dedibackup renvoie une IP data différente en PASV ;
+# il faut s'y connecter (curl la zappe par défaut depuis 7.74 → connexion refusée).
+CURL_OPTS=(-sS --connect-timeout 15 --max-time 300 --no-ftp-skip-pasv-ip -K -)
+
+# 1. Logs api-v2 — uniquement le MESSAGE (-o cat) → ~82 % plus petit que -o json.
+log "1/4 export logs journald (api-v2, $DATE)…"
+# Lancé à minuit : « depuis minuit aujourd'hui » serait vide, on prend les
+# dernières 24 heures.
+journalctl CONTAINER_NAME=api-v2 --since "1 days ago" -o cat | gzip > "$ACTIVITY"
+log "    → $(du -h "$ACTIVITY" | cut -f1)"
+
+# 2. Snapshot users (3 colonnes) — pas de données sensibles. Login DB depuis l'env du conteneur.
+log "2/4 export users depuis le conteneur $PG_CONTAINER…"
+docker exec "$PG_CONTAINER" sh -c \
+  'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -c "\copy (SELECT id, first_name, last_name FROM \"user\") TO STDOUT WITH CSV HEADER"' \
+  | gzip > "$USERS"
+log "    → $(du -h "$USERS" | cut -f1)"
+
+# 3. Upload des deux fichiers (curl, mot de passe via stdin).
+log "3/4 upload FTP vers $BASE$FTP_DIR/ …"
+curl_cfg | curl "${CURL_OPTS[@]}" --fail -T "$ACTIVITY" "$BASE$FTP_DIR/"
+log "    activity uploadé"
+curl_cfg | curl "${CURL_OPTS[@]}" --fail -T "$USERS"    "$BASE$FTP_DIR/"
+log "    users uploadé"
+
+# 4. Rétention : supprime les paires dont la date (dans le nom) est < cutoff.
+log "4/4 rétention (> $RETENTION_DAYS j)…"
+CUTOFF="$(date -d "$RETENTION_DAYS days ago" +%F 2>/dev/null || date -v-"${RETENTION_DAYS}"d +%F)"
+REMOTE_LS="$(curl_cfg | curl -sS --connect-timeout 15 --max-time 60 --no-ftp-skip-pasv-ip -K - "$BASE$FTP_DIR/" 2>/dev/null || true)"
+
+while IFS= read -r line; do
+  name="$(printf '%s' "$line" | awk '{print $NF}')"
+  case "$name" in activity-*.json.gz | activity-*.users.csv.gz) ;; *) continue ;; esac
+  fdate="$(printf '%s' "$name" | sed -nE 's/^activity-([0-9]{4}-[0-9]{2}-[0-9]{2})\..*/\1/p')"
+  [ -z "$fdate" ] && continue
+  if [[ "$fdate" < "$CUTOFF" ]]; then
+    # Suppression FTP : commande DELE via -Q.
+    curl_cfg | curl -sS --no-ftp-skip-pasv-ip -K - -Q "DELE $FTP_DIR/$name" "$BASE$FTP_DIR/" >/dev/null 2>&1 || true
+    echo "purge: $name"
+  fi
+done <<< "$REMOTE_LS"
+
+echo "export $DATE terminé : $(basename "$ACTIVITY"), $(basename "$USERS")"
