@@ -49,7 +49,7 @@ if (!process.env.FIREBASE_SERVICE_ACCOUNT_JSON) {
 const admin = require('firebase-admin') as typeof import('firebase-admin');
 admin.initializeApp({
   credential: admin.credential.cert(
-    JSON.parse(process.env.FIREBASE_SERVICE_ACCOUNT_JSON!),
+    JSON.parse(process.env.FIREBASE_SERVICE_ACCOUNT_JSON),
   ),
 });
 
@@ -369,7 +369,7 @@ async function cleanup() {
       }
       const total =
         ((bootstrapResult as unknown[])?.[1] as number ?? 0) +
-        ((firebaseResult as unknown[])?.[1] as number ?? 0);
+        ((firebaseResult)?.[1] as number ?? 0);
       console.log(`Backend rows deleted: ${total}`);
       await ds.destroy();
     } catch (e: unknown) {

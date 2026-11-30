@@ -71,9 +71,11 @@ export function readGpxPoints(gzip: Buffer): StoredGpxPoints {
  * complet en mémoire (un GPX de 200 000 points fait ~14 Mo).
  */
 export function* gpxXmlChunks(stored: StoredGpxPoints): Generator<string> {
-  yield '<?xml version="1.0" encoding="UTF-8"?>\n' +
+  yield (
+    '<?xml version="1.0" encoding="UTF-8"?>\n' +
     '<gpx version="1.1" creator="OpenDossard" xmlns="http://www.topografix.com/GPX/1/1">\n' +
-    `<trk>${stored.name ? `<name>${escapeXml(stored.name)}</name>` : ''}<trkseg>\n`;
+    `<trk>${stored.name ? `<name>${escapeXml(stored.name)}</name>` : ''}<trkseg>\n`
+  );
 
   const elevations = stored.ele ? iterateSeries(stored.ele, ELEVATION_FACTOR) : null;
   const missing = new Set(stored.missingEle ?? []);

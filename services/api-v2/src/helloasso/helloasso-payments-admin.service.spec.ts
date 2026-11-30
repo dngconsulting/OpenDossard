@@ -32,7 +32,7 @@ function makeQbMock(rawRows: unknown[] = [], count = 0): QbMock {
     whereCalls: [] as QbMock['whereCalls'],
     orderByCalls: [] as QbMock['orderByCalls'],
     addOrderByCalls: [] as QbMock['addOrderByCalls'],
-    paginationCalls: {} as QbMock['paginationCalls'],
+    paginationCalls: {},
   } as QbMock;
 
   qb.leftJoin = jest.fn().mockReturnValue(qb);

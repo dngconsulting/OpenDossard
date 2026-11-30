@@ -250,9 +250,10 @@ describe('Favorites (e2e)', () => {
     const countFavorites = async (where: string, id: number): Promise<number> => {
       const rows = await getApp()
         .get(DataSource)
-        .query<
-          { n: number }[]
-        >(`SELECT count(*)::int AS n FROM user_favorites WHERE ${where} = $1`, [id]);
+        .query<{ n: number }[]>(
+          `SELECT count(*)::int AS n FROM user_favorites WHERE ${where} = $1`,
+          [id],
+        );
       return rows[0].n;
     };
 

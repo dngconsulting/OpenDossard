@@ -104,24 +104,20 @@ describe('CompetitionsService — scope enforcement (lot 2)', () => {
 
   describe('create', () => {
     it('délègue assertCompetitionAccess avec le clubId fourni', async () => {
-      await expect(
-        service.create({ clubId: 42, name: 'X' } as Partial<CompetitionEntity>, ORGA),
-      ).resolves.toBeDefined();
+      await expect(service.create({ clubId: 42, name: 'X' }, ORGA)).resolves.toBeDefined();
       expect(authz.assertCompetitionAccess).toHaveBeenCalledWith(ORGA, { id: -1, clubId: 42 });
     });
 
     it('délègue assertCompetitionAccess avec clubId=null si non fourni', async () => {
-      await expect(
-        service.create({ name: 'X' } as Partial<CompetitionEntity>, ORGA),
-      ).resolves.toBeDefined();
+      await expect(service.create({ name: 'X' }, ORGA)).resolves.toBeDefined();
       expect(authz.assertCompetitionAccess).toHaveBeenCalledWith(ORGA, { id: -1, clubId: null });
     });
 
     it("propage l'exception levée par assertCompetitionAccess", async () => {
       authz.assertCompetitionAccess.mockRejectedValueOnce(new ForbiddenException('nope'));
-      await expect(
-        service.create({ clubId: 99, name: 'X' } as Partial<CompetitionEntity>, ORGA),
-      ).rejects.toBeInstanceOf(ForbiddenException);
+      await expect(service.create({ clubId: 99, name: 'X' }, ORGA)).rejects.toBeInstanceOf(
+        ForbiddenException,
+      );
     });
   });
 
@@ -129,18 +125,14 @@ describe('CompetitionsService — scope enforcement (lot 2)', () => {
     it('double check (club actuel + nouveau club) si clubId change', async () => {
       competitionRepo.findOne.mockResolvedValue({ ...baseCompetition, clubId: 42 });
 
-      await expect(
-        service.update(100, { clubId: 99 } as Partial<CompetitionEntity>, ORGA),
-      ).resolves.toBeDefined();
+      await expect(service.update(100, { clubId: 99 }, ORGA)).resolves.toBeDefined();
       expect(authz.assertCompetitionAccess).toHaveBeenCalledTimes(2);
     });
 
     it('un seul check si clubId inchangé, pas de count payment', async () => {
       competitionRepo.findOne.mockResolvedValue({ ...baseCompetition, clubId: 42 });
 
-      await expect(
-        service.update(100, { name: 'New name' } as Partial<CompetitionEntity>, ORGA),
-      ).resolves.toBeDefined();
+      await expect(service.update(100, { name: 'New name' }, ORGA)).resolves.toBeDefined();
       expect(authz.assertCompetitionAccess).toHaveBeenCalledTimes(1);
       expect(paymentRepo.count).not.toHaveBeenCalled();
     });
@@ -149,9 +141,9 @@ describe('CompetitionsService — scope enforcement (lot 2)', () => {
       competitionRepo.findOne.mockResolvedValue({ ...baseCompetition, clubId: 42 });
       paymentRepo.count.mockResolvedValue(3);
 
-      await expect(
-        service.update(100, { clubId: 99 } as Partial<CompetitionEntity>, ORGA),
-      ).rejects.toBeInstanceOf(UnprocessableEntityException);
+      await expect(service.update(100, { clubId: 99 }, ORGA)).rejects.toBeInstanceOf(
+        UnprocessableEntityException,
+      );
       expect(paymentRepo.count).toHaveBeenCalledTimes(1);
     });
   });
@@ -193,7 +185,7 @@ describe('CompetitionsService — scope enforcement (lot 2)', () => {
       competitionRepo.findOne.mockResolvedValue({
         ...baseCompetition,
         onlineRegistrationEnabled: true,
-      } as CompetitionEntity);
+      });
 
       const copy = await service.duplicate(100, ORGA);
 
@@ -225,7 +217,7 @@ describe('CompetitionsService — scope enforcement (lot 2)', () => {
       competitionRepo.findOne.mockResolvedValue({
         ...baseCompetition,
         onlineRegistrationEnabled,
-      } as CompetitionEntity);
+      });
     }
 
     it('création à ON pour un club non conforme → 422, rien n’est enregistré', async () => {

@@ -163,7 +163,7 @@ describe('AuthFirebaseService', () => {
       });
       // Entity avec email NULL (cas firebase user) — la réponse + JWT doivent
       // récupérer l'email depuis le idToken vérifié, pas depuis l'entity.
-      userRepo.findOne.mockResolvedValueOnce(buildUser({ id: 42, email: null as any }));
+      userRepo.findOne.mockResolvedValueOnce(buildUser({ id: 42, email: null }));
 
       const result = await service.exchange('valid-token');
 

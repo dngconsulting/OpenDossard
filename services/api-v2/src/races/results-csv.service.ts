@@ -61,7 +61,7 @@ export class ResultsCsvService {
 
       race.chrono = row.Chrono || null;
 
-      const tours = parseInt(row.Tours as unknown as string, 10);
+      const tours = parseInt(row.Tours, 10);
       race.tours = isNaN(tours) ? null : tours;
 
       const rank = parseInt(row.Classement, 10);

@@ -219,7 +219,7 @@ describe('HelloAssoPaymentService', () => {
       m.details.findByClubId.mockResolvedValue(detailsFixture());
       m.licenceRepo.findOne.mockResolvedValue(licenceFixture());
       m.paymentRepo.findOne.mockResolvedValue(null);
-      m.paymentRepo.save.mockResolvedValue({ id: 42, amountCents: 1250 } as HelloAssoPaymentEntity);
+      m.paymentRepo.save.mockResolvedValue({ id: 42, amountCents: 1250 });
       m.api.createCheckoutIntent.mockResolvedValue({ id: 1, redirectUrl: 'https://x' });
 
       await m.service.createCheckoutIntent({ dto: makeDto(), payerUserId: 55 });
@@ -293,7 +293,7 @@ describe('HelloAssoPaymentService', () => {
         m.details.findByClubId.mockResolvedValue(detailsFixture());
         m.licenceRepo.findOne.mockResolvedValue(licenceFixture({ fede: Federation.UFOLEP }));
         m.paymentRepo.findOne.mockResolvedValue(null);
-        m.paymentRepo.save.mockResolvedValue({ id: 42 } as HelloAssoPaymentEntity);
+        m.paymentRepo.save.mockResolvedValue({ id: 42 });
         m.api.createCheckoutIntent.mockResolvedValue({ id: 1, redirectUrl: 'https://x' });
 
         await expect(
@@ -311,7 +311,7 @@ describe('HelloAssoPaymentService', () => {
       m.paymentRepo.findOne.mockResolvedValue({
         id: 999,
         status: HelloAssoPaymentStatus.PENDING,
-      } as HelloAssoPaymentEntity);
+      });
 
       await expect(
         m.service.createCheckoutIntent({ dto: makeDto(), payerUserId: 55 }),
@@ -330,7 +330,7 @@ describe('HelloAssoPaymentService', () => {
           id: 999,
           status: HelloAssoPaymentStatus.PENDING,
           payerFirebaseUid: 'fb-uid-abc',
-        } as HelloAssoPaymentEntity)
+        })
         .mockResolvedValueOnce(null);
       const execute = jest.fn().mockResolvedValue({ affected: 1 });
       const qb = {
@@ -346,7 +346,7 @@ describe('HelloAssoPaymentService', () => {
         licenceId: 1234,
         payerUserId: 55,
         amountCents: 1000,
-      } as HelloAssoPaymentEntity);
+      });
       m.api.createCheckoutIntent.mockResolvedValue({ id: 90001, redirectUrl: 'https://x' });
 
       const result = await m.service.createCheckoutIntent({ dto: makeDto(), payerUserId: 55 });
@@ -378,7 +378,7 @@ describe('HelloAssoPaymentService', () => {
         id: 999,
         status: HelloAssoPaymentStatus.PAID,
         payerFirebaseUid: 'fb-uid-abc',
-      } as HelloAssoPaymentEntity);
+      });
 
       await expect(
         m.service.createCheckoutIntent({ dto: makeDto(), payerUserId: 55 }),
@@ -398,7 +398,7 @@ describe('HelloAssoPaymentService', () => {
         licenceId: 1234,
         payerUserId: 55,
         amountCents: 1000,
-      } as HelloAssoPaymentEntity);
+      });
       m.api.createCheckoutIntent.mockResolvedValue({
         id: 90001,
         redirectUrl: 'https://helloasso-sandbox.com/pay/X',
@@ -465,7 +465,7 @@ describe('HelloAssoPaymentService', () => {
       m.details.findByClubId.mockResolvedValue(detailsFixture());
       m.licenceRepo.findOne.mockResolvedValue(licenceFixture());
       m.paymentRepo.findOne.mockResolvedValue(null);
-      m.paymentRepo.save.mockResolvedValue({ id: 99 } as HelloAssoPaymentEntity);
+      m.paymentRepo.save.mockResolvedValue({ id: 99 });
       m.api.createCheckoutIntent.mockRejectedValue(new BadGatewayException('HelloAsso down'));
 
       await expect(
@@ -486,7 +486,7 @@ describe('HelloAssoPaymentService', () => {
         status: HelloAssoPaymentStatus.PENDING,
         paidAt: null,
         helloAssoCheckoutIntentId: 'intent-abc',
-      } as HelloAssoPaymentEntity);
+      });
       m.competitionRepo.findOne.mockResolvedValue(competitionFixture());
       m.details.findByClubId.mockResolvedValue(detailsFixture());
       // Aucun paiement terminal côté HelloAsso → cas "still_pending" (pas de transition)
@@ -565,7 +565,7 @@ describe('HelloAssoPaymentService', () => {
         amountCents: 1000,
         tarifId: 'Adulte',
         createdAt: new Date(),
-      } as HelloAssoPaymentEntity);
+      });
       const execute = jest.fn().mockResolvedValue({ affected: 1 });
       const qb = {
         update: jest.fn().mockReturnThis(),
@@ -605,7 +605,7 @@ describe('HelloAssoPaymentService', () => {
         amountCents: 1000,
         tarifId: 'Adulte',
         createdAt: new Date(),
-      } as HelloAssoPaymentEntity);
+      });
       const qb = {
         update: jest.fn().mockReturnThis(),
         set: jest.fn().mockReturnThis(),
@@ -634,7 +634,7 @@ describe('HelloAssoPaymentService', () => {
       m.paymentRepo.findOne.mockResolvedValue({
         id: 42,
         payerUserId: 99,
-      } as HelloAssoPaymentEntity);
+      });
 
       await expect(m.service.findByIdForOwner(42, 55)).rejects.toBeInstanceOf(ForbiddenException);
     });
@@ -651,7 +651,7 @@ describe('HelloAssoPaymentService', () => {
         amountCents: 1000,
         paidAt: new Date('2026-05-12T10:00:00Z'),
         createdAt: new Date('2026-05-12T09:00:00Z'),
-      } as HelloAssoPaymentEntity);
+      });
 
       const result = await m.service.findByIdForOwner(42, 55);
 
@@ -711,9 +711,6 @@ describe('HelloAssoPaymentService', () => {
             // `LicenceEntity.name` est le lastName dans le schéma OpenDossard.
             name: 'Jaber',
           },
-        } as HelloAssoPaymentEntity & {
-          competition: CompetitionEntity;
-          licence: LicenceEntity;
         },
       ]);
       m.paymentRepo.createQueryBuilder.mockReturnValue(qb);

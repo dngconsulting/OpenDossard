@@ -114,7 +114,7 @@ beforeAll(async () => {
   const expressApp = moduleFixture.createNestApplication<NestExpressApplication>();
   // Apply same config as main.ts
   expressApp.set('trust proxy', 1);
-  app = expressApp as unknown as INestApplication<App>;
+  app = expressApp;
 
   app.setGlobalPrefix('api');
   app.enableVersioning({
