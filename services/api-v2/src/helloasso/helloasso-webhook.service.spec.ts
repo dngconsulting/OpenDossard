@@ -192,7 +192,7 @@ describe('HelloAssoWebhookService', () => {
       m.paymentRepo.findOne.mockResolvedValue({
         id: 42,
         status: HelloAssoPaymentStatus.PENDING,
-      } as HelloAssoPaymentEntity);
+      });
       const body = buildBody({ data: { state: 'Pending' } });
       const result = await m.service.handleWebhook(Buffer.from(body), headers(body));
       expect(result.outcome).toBe('noop_state:Pending');
@@ -214,7 +214,7 @@ describe('HelloAssoWebhookService', () => {
       m.paymentRepo.findOne.mockResolvedValue({
         id: 42,
         status: HelloAssoPaymentStatus.PENDING,
-      } as HelloAssoPaymentEntity);
+      });
       const body = buildBody({ data: { state: 'WaitingAuthentication' } });
 
       const result = await m.service.handleWebhook(Buffer.from(body), headers(body));
@@ -265,7 +265,7 @@ describe('HelloAssoWebhookService', () => {
       const refused: HelloAssoPaymentEntity = {
         ...localPayment,
         status: HelloAssoPaymentStatus.REFUSED,
-      } as HelloAssoPaymentEntity;
+      };
       m.paymentRepo.findOne.mockResolvedValue(refused);
       const body = buildBody({ data: { state: 'Authorized' } });
 
@@ -300,7 +300,7 @@ describe('HelloAssoWebhookService', () => {
       const paid: HelloAssoPaymentEntity = {
         ...localPayment,
         status: HelloAssoPaymentStatus.PAID,
-      } as HelloAssoPaymentEntity;
+      };
       m.paymentRepo.findOne.mockResolvedValue(paid);
       const body = buildBody({ data: { state: 'Refunded' } });
 
@@ -359,7 +359,7 @@ describe('HelloAssoWebhookService', () => {
       m.paymentRepo.findOne.mockResolvedValue({
         id: 42,
         status: HelloAssoPaymentStatus.REFUSED,
-      } as HelloAssoPaymentEntity);
+      });
       m.updateQbExecute.mockRejectedValue(
         Object.assign(new Error('duplicate key value violates unique constraint'), {
           code: '23505',
@@ -456,7 +456,7 @@ describe('HelloAssoWebhookService', () => {
         id: 42,
         status: HelloAssoPaymentStatus.PAID,
         payerUserId: null,
-      } as HelloAssoPaymentEntity);
+      });
       const body = foreignBody({
         state: 'Refunded',
         refundOperations: [{ id: 419, amount: 2000, status: 'PROCESSED' }],
@@ -479,7 +479,7 @@ describe('HelloAssoWebhookService', () => {
         id: 42,
         status: HelloAssoPaymentStatus.PAID,
         payerUserId: null,
-      } as HelloAssoPaymentEntity);
+      });
       m.updateQbExecute.mockResolvedValue({ affected: 0 });
       const body = foreignBody({
         state: 'Authorized',
@@ -526,7 +526,7 @@ describe('HelloAssoWebhookService', () => {
         id: 42,
         status: HelloAssoPaymentStatus.PENDING,
         payerUserId: null,
-      } as HelloAssoPaymentEntity);
+      });
       const body = buildBody({ data: { payer } });
 
       await m.service.handleWebhook(Buffer.from(body), headers(body));

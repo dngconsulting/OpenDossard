@@ -102,7 +102,7 @@ function makeOrg(key: Buffer, overrides: Partial<HelloAssoOrganizationEntity> = 
     createdAt: new Date('2026-09-01T00:00:00Z'),
     updatedAt: new Date('2026-09-01T00:00:00Z'),
     ...overrides,
-  } as HelloAssoOrganizationEntity;
+  };
 }
 
 function makeLink(org: HelloAssoOrganizationEntity, clubId = 782): HelloAssoDetailsEntity {
@@ -189,9 +189,14 @@ describe('HelloAssoDetailsService — upsertLink', () => {
 });
 
 describe('HelloAssoDetailsService — getStatus', () => {
+  afterEach(() => jest.useRealTimers());
+
   it('lit la liaison sur l’orga et la date de rattachement sur le club', async () => {
     const m = makeService();
     m.links.findOne.mockResolvedValueOnce(makeLink(makeOrg(m.key)));
+    // Horloge figée avant l'échéance du refresh token (19/11/2026) : `expired`
+    // dépend de la date du jour, le test ne doit pas en dépendre.
+    jest.useFakeTimers().setSystemTime(new Date('2026-08-22T03:00:00Z'));
 
     await expect(m.service.getStatus(782)).resolves.toEqual({
       linked: true,

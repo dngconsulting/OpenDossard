@@ -16,7 +16,7 @@ function row(partial: Partial<RaceRowDto>): RaceRowDto {
     competitionId: 1,
     name: 'X',
     ...partial,
-  } as RaceRowDto;
+  };
 }
 
 describe('classements.utils', () => {

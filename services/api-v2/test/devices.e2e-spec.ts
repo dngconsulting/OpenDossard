@@ -46,18 +46,20 @@ describe('Devices (e2e)', () => {
   const countTokens = async (fcmToken: string): Promise<number> => {
     const rows = await getApp()
       .get(DataSource)
-      .query<
-        { n: number }[]
-      >('SELECT count(*)::int AS n FROM device_token_notifs WHERE token = $1', [fcmToken]);
+      .query<{ n: number }[]>(
+        'SELECT count(*)::int AS n FROM device_token_notifs WHERE token = $1',
+        [fcmToken],
+      );
     return rows[0].n;
   };
 
   const countRowsForUser = async (userId: number): Promise<number> => {
     const rows = await getApp()
       .get(DataSource)
-      .query<
-        { n: number }[]
-      >('SELECT count(*)::int AS n FROM device_token_notifs WHERE user_id = $1', [userId]);
+      .query<{ n: number }[]>(
+        'SELECT count(*)::int AS n FROM device_token_notifs WHERE user_id = $1',
+        [userId],
+      );
     return rows[0].n;
   };
 

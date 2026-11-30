@@ -1,8 +1,5 @@
 import { Loader2 } from 'lucide-react';
-import maplibregl from 'maplibre-gl';
 import { useEffect, useState } from 'react';
-
-import 'maplibre-gl/dist/maplibre-gl.css';
 
 import {
   Dialog,
@@ -12,6 +9,7 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog';
 import { useGpxTrack } from '@/hooks/useGpxTraces';
+import * as maplibregl from '@/lib/maplibre';
 
 type GpxTracePreviewDialogProps = {
   competitionId: number;

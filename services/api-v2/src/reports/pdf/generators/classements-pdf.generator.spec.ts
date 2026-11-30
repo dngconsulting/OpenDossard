@@ -62,21 +62,21 @@ describe('generateClassementsPDF', () => {
   });
 
   it('gère une épreuve sans course', () => {
-    const buf = generateClassementsPDF({ ...competition, races: '' } as CompetitionEntity, []);
+    const buf = generateClassementsPDF({ ...competition, races: '' }, []);
     expect(buf.subarray(0, 4).toString()).toBe('%PDF');
     expect(countPages(buf)).toBe(1);
   });
 
   it('reporte le pied de page sur une nouvelle page quand le tableau descend trop bas', () => {
     // 38 lignes tiennent sur la page 1 mais laissent finalY > 240 : le pied de page passe en page 2
-    const oneRace = { ...competition, races: '1/2' } as CompetitionEntity;
+    const oneRace = { ...competition, races: '1/2' };
     const buf = generateClassementsPDF(oneRace, rankedMen(38, '1/2'));
     expect(buf.subarray(0, 4).toString()).toBe('%PDF');
     expect(countPages(buf)).toBe(2);
   });
 
   it('dessine les trois trophées du podium de catégorie', () => {
-    const oneRace = { ...competition, races: '1/2' } as CompetitionEntity;
+    const oneRace = { ...competition, races: '1/2' };
     const single = generateClassementsPDF(oneRace, rankedMen(1, '1/2'));
     const podium = generateClassementsPDF(oneRace, rankedMen(3, '1/2'));
     expect(podium.subarray(0, 4).toString()).toBe('%PDF');
