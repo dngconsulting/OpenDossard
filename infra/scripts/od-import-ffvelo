@@ -1,0 +1,34 @@
+#!/usr/bin/env bash
+# Import des randonnées FFvelo dans la base (conteneur ponctuel `importer`).
+# Une source en 404 ou injoignable n'est pas une erreur : le script d'import
+# sort en 0 sans toucher à la base.
+#
+#   od-import-ffvelo [URL]
+set -euo pipefail
+
+IMAGE="ghcr.io/dngconsulting/opendossard_importer:latest"
+URL="${1:-https://veloenfrance.fr/data-cache/agenda-randonnees/liste.json}"
+
+echo "[$(date '+%F %T')] import FFvelo depuis $URL"
+
+# Identifiants repris du conteneur de la base elle-même (seule dépendance
+# réelle de l'import) : pas de second endroit où les stocker. Passés par l'environnement, jamais en argument (visible dans ps).
+for var in POSTGRES_DB POSTGRES_USER POSTGRES_PASSWORD; do
+  if ! value="$(docker exec dossarddb printenv "$var")" || [ -z "$value" ]; then
+    echo "ERREUR : $var illisible dans le conteneur dossarddb (arrêté ?)" >&2
+    exit 1
+  fi
+  export "$var=$value"
+done
+unset value
+# Premier réseau du conteneur (il n'en a qu'un en pratique).
+network="$(docker inspect -f '{{range $k, $_ := .NetworkSettings.Networks}}{{println $k}}{{end}}' dossarddb | head -n 1)"
+
+# Le service importer est en profil « tools » : deploy-v2 ne le met pas à jour.
+# GHCR injoignable : on continue avec l'image déjà présente sur le serveur.
+docker pull -q "$IMAGE" || echo "pull impossible : image locale utilisée"
+docker run --rm --network "$network" \
+  -e POSTGRES_HOST=dossarddb -e POSTGRES_PORT=5432 \
+  -e POSTGRES_DB -e POSTGRES_USER -e POSTGRES_PASSWORD \
+  -e NODE_ENV=production \
+  "$IMAGE" --url "$URL"

@@ -1,0 +1,7 @@
+# Géré par infra/provision.sh — ne pas modifier sur le serveur.
+# Export quotidien des logs api-v2 vers le FTP lu par la console d'activité.
+# Identifiants FTP : /etc/opendossard/console-export.env (lu par le script).
+SHELL=/bin/sh
+PATH=/usr/local/sbin:/usr/local/bin:/sbin:/bin:/usr/sbin:/usr/bin
+
+0 0 * * * root /usr/local/sbin/od-export-console-logs >> /var/log/console-export.log 2>&1

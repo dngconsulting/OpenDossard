@@ -1,0 +1,7 @@
+# Géré par infra/provision.sh — ne pas modifier sur le serveur.
+# Import hebdomadaire des randonnées FFvelo, le jeudi à 3 h (heure du serveur :
+# le cron de Debian ne connaît pas CRON_TZ).
+SHELL=/bin/sh
+PATH=/usr/local/sbin:/usr/local/bin:/sbin:/bin:/usr/sbin:/usr/bin
+
+0 3 * * 4 root /usr/local/sbin/od-import-ffvelo >> /var/log/import-ffvelo.log 2>&1
