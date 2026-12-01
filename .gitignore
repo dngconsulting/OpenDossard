@@ -37,3 +37,6 @@ k6perf/
 services/api-v2/certs/
 /.codegraph/.gitignore
 /.codegraph/daemon.pid
+
+# Secrets du provisioning et du déploiement direct (jamais dans git).
+infra/.env

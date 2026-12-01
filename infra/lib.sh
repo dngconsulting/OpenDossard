@@ -43,6 +43,40 @@ require_vars() {
   [ "${#missing[@]}" -eq 0 ] || die "variable(s) manquante(s) : ${missing[*]}"
 }
 
+# Disque de données séparé (cf. env/common.env). À appeler avant toute étape :
+# sans ce contrôle, un disque non monté ou une faute de frappe ferait écrire
+# la base sur la partition système, sans que rien ne le signale.
+check_data_mount() {
+  local var path
+  if [ -z "${DATA_MOUNT:-}" ]; then
+    for var in DOCKER_DATA_ROOT CONTAINERD_DATA_ROOT; do
+      [ -z "${!var:-}" ] || die "$var est défini sans DATA_MOUNT (infra/env/$ENVNAME.env)."
+    done
+    return 0
+  fi
+
+  mountpoint -q "$DATA_MOUNT" \
+    || die "DATA_MOUNT=$DATA_MOUNT n'est pas un disque monté sur $(hostname) (infra/env/$ENVNAME.env)."
+
+  for var in DOCKER_DATA_ROOT CONTAINERD_DATA_ROOT; do
+    path="${!var:-}"
+    [ -n "$path" ] || continue
+    # Le chemin part tel quel dans un fichier JSON ou TOML : caractères simples seulement.
+    case "$path" in
+      *[!A-Za-z0-9._/-]*) die "$var=$path contient des caractères non gérés." ;;
+    esac
+    case "$path" in
+      "${DATA_MOUNT%/}"/?*) ;;
+      *) die "$var=$path n'est pas sous DATA_MOUNT=$DATA_MOUNT (infra/env/$ENVNAME.env)." ;;
+    esac
+  done
+
+  case "$BACKUP_REPOSITORY" in
+    "${DATA_MOUNT%/}"/?*) ;;
+    *) warn "les dumps restent dans $BACKUP_REPOSITORY, hors du disque de données $DATA_MOUNT." ;;
+  esac
+}
+
 # Installe les paquets apt absents.
 ensure_packages() {
   local p missing=()

@@ -70,6 +70,8 @@ if [ -n "${EXPECTED_HOSTNAME:-}" ] && [ "$(hostname)" != "$EXPECTED_HOSTNAME" ];
   die "ce serveur s'appelle « $(hostname) », $ENVNAME attend « $EXPECTED_HOSTNAME » (infra/env/$ENVNAME.env)."
 fi
 
+check_data_mount
+
 log "Provision OpenDossard — environnement $ENVNAME sur $(hostname)"
 is_dry && log "MODE SIMULATION : rien n'est modifié."
 
