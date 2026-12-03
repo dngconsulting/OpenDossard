@@ -1,6 +1,8 @@
 import { Column, CreateDateColumn, Entity, Index, PrimaryGeneratedColumn } from 'typeorm';
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 
+import { Federation } from '../../common/enums';
+
 @Entity('user')
 export class UserEntity {
   @ApiProperty()
@@ -45,6 +47,13 @@ export class UserEntity {
   @ApiPropertyOptional()
   @Column({ type: 'varchar', nullable: true })
   organisation: string | null;
+
+  // Fédérations de rattachement d'un Organisateur ou d'un Admin (jamais d'un
+  // super admin ni d'un compte mobile). Tableau vide = aucune restriction.
+  // Valeurs contrôlées par `UsersService` (`USER_FEDERATIONS`).
+  @ApiProperty({ enum: Federation, isArray: true })
+  @Column('text', { array: true, default: () => "'{}'" })
+  federations: Federation[];
 
   @ApiPropertyOptional()
   @Column({ type: 'varchar', name: 'firebase_uid', length: 128, nullable: true, unique: true })

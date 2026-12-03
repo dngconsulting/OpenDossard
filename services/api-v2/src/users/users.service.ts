@@ -1,4 +1,5 @@
 import {
+  BadRequestException,
   ConflictException,
   ForbiddenException,
   Inject,
@@ -15,10 +16,20 @@ import { UserClubService } from '../auth/user-club.service';
 import { ClubsService } from '../clubs/clubs.service';
 import { ClubEntity } from '../clubs/entities/club.entity';
 import { PaginatedResponseDto } from '../common/dto/pagination.dto';
-import { Role } from '../common/enums';
+import { Federation, Role } from '../common/enums';
 import { FIREBASE_ADMIN } from '../firebase/firebase.module';
 import { FilterUserDto, UserSource } from './dto/filter-user.dto';
 import { UserEntity } from './entities/user.entity';
+
+/**
+ * Fédérations auxquelles un user peut être rattaché. Sous-ensemble volontaire
+ * de `Federation` : les autres valeurs de l'enum sont refusées.
+ */
+export const USER_FEDERATIONS: readonly Federation[] = [
+  Federation.FSGT,
+  Federation.UFOLEP,
+  Federation.FFC,
+];
 
 export interface CreateUserDto {
   email: string;
@@ -28,6 +39,7 @@ export interface CreateUserDto {
   phone?: string;
   organisation?: string | null;
   roles?: string[];
+  federations?: Federation[];
 }
 
 export interface UpdateUserDto {
@@ -36,6 +48,7 @@ export interface UpdateUserDto {
   phone?: string;
   organisation?: string | null;
   roles?: string[];
+  federations?: Federation[];
 }
 
 @Injectable()
@@ -206,6 +219,36 @@ export class UsersService {
       : roles;
   }
 
+  /**
+   * Seuls les Organisateurs et les Admins portent des fédérations : un super
+   * admin voit tout, un compte mobile n'est pas concerné.
+   */
+  private canHaveFederations(roles: string[]): boolean {
+    return (
+      !roles.includes(Role.SUPER_ADMIN) &&
+      (roles.includes(Role.ADMIN) || roles.includes(Role.ORGANISATEUR))
+    );
+  }
+
+  /**
+   * Valide la liste reçue (les DTO de ce service sont de simples interfaces,
+   * le ValidationPipe ne les contrôle pas) et retire les doublons.
+   */
+  private parseFederations(input: unknown): Federation[] {
+    if (!Array.isArray(input)) {
+      throw new BadRequestException('federations doit être une liste');
+    }
+    const values = input as unknown[];
+    const invalid = values.filter(v => !USER_FEDERATIONS.includes(v as Federation));
+    if (invalid.length > 0) {
+      throw new BadRequestException(
+        `Fédération(s) non autorisée(s) : ${invalid.map(String).join(', ')}. ` +
+          `Valeurs acceptées : ${USER_FEDERATIONS.join(', ')}`,
+      );
+    }
+    return [...new Set(values as Federation[])];
+  }
+
   async create(createUserDto: CreateUserDto, author?: string): Promise<UserEntity> {
     const existingUser = await this.findByEmail(createUserDto.email);
     if (existingUser) {
@@ -213,9 +256,15 @@ export class UsersService {
     }
 
     const hashedPassword = await bcrypt.hash(createUserDto.password, 12);
-    const roles = createUserDto.roles
-      ? this.withImpliedRoles(createUserDto.roles).join(',')
-      : 'ORGANISATEUR';
+    const rolesArray = createUserDto.roles
+      ? this.withImpliedRoles(createUserDto.roles)
+      : [Role.ORGANISATEUR as string];
+    const roles = rolesArray.join(',');
+    const requestedFederations =
+      createUserDto.federations === undefined
+        ? []
+        : this.parseFederations(createUserDto.federations);
+    const federations = this.canHaveFederations(rolesArray) ? requestedFederations : [];
 
     const user = this.userRepository.create({
       email: createUserDto.email,
@@ -225,13 +274,15 @@ export class UsersService {
       phone: createUserDto.phone,
       organisation: createUserDto.organisation,
       roles,
+      federations,
     });
 
     const saved = await this.userRepository.save(user);
     this.logger.log(
       `Création de l'utilisateur #${saved.id} par ${author ?? 'inconnu'} | ` +
         `${saved.email} | Prénom: ${saved.firstName ?? '-'} | Nom: ${saved.lastName ?? '-'} | ` +
-        `Organisation: ${saved.organisation ?? '-'} | Rôles: ${saved.roles ?? '-'}`,
+        `Organisation: ${saved.organisation ?? '-'} | Rôles: ${saved.roles ?? '-'} | ` +
+        `Fédérations: ${saved.federations.join(',') || '-'}`,
     );
     return saved;
   }
@@ -255,6 +306,18 @@ export class UsersService {
     if (updateUserDto.organisation !== undefined) user.organisation = updateUserDto.organisation;
     if (updateUserDto.roles !== undefined) {
       user.roles = this.withImpliedRoles(updateUserDto.roles).join(',');
+    }
+    // Validée même si le rôle final l'écarte : une valeur invalide reste une
+    // erreur de l'appelant. Hors périmètre (super admin, mobile), la liste est
+    // vidée, y compris quand seul le rôle change.
+    const requestedFederations =
+      updateUserDto.federations === undefined
+        ? undefined
+        : this.parseFederations(updateUserDto.federations);
+    if (!this.canHaveFederations(user.getRolesArray())) {
+      user.federations = [];
+    } else if (requestedFederations !== undefined) {
+      user.federations = requestedFederations;
     }
 
     const saved = await this.userRepository.save(user);

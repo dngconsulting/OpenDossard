@@ -1,3 +1,16 @@
+/**
+ * Fédérations auxquelles un user Organisateur ou Admin peut être rattaché.
+ * Miroir de `USER_FEDERATIONS` côté backend (users.service.ts).
+ */
+export const USER_FEDERATIONS = ['FSGT', 'UFOLEP', 'FFC'] as const;
+export type UserFederation = (typeof USER_FEDERATIONS)[number];
+
+/** Seuls les Organisateurs et les Admins (hors super admin) portent des fédérations. */
+export const canHaveFederations = (roles: string): boolean => {
+  const list = roles.split(',');
+  return !list.includes('SUPER_ADMIN') && (list.includes('ADMIN') || list.includes('ORGANISATEUR'));
+};
+
 export type UserType = {
   id: number;
   email: string | null;
@@ -6,6 +19,8 @@ export type UserType = {
   phone: string | null;
   organisation: string | null;
   roles: string;
+  /** Fédérations de rattachement. Liste vide = aucune restriction. */
+  federations: UserFederation[];
   /**
    * UID Firebase Auth — set uniquement pour les users mobile firebase.
    * Quand renseigné, la row est en lecture seule côté backoffice :
@@ -34,6 +49,7 @@ export type CreateUserInput = {
   phone: string | null;
   organisation: string | null;
   roles: string;
+  federations: UserFederation[];
   password: string;
 };
 

@@ -1,4 +1,5 @@
 
+import { Badge } from '@/components/ui/badge';
 import { DataTable } from '@/components/ui/data-table';
 import { RolesMultiSelect } from '@/components/ui/roles-multi-select';
 import type { UserType, UserSource, PaginationMeta } from '@/types/users';
@@ -140,6 +141,22 @@ const createColumns = ({ variant, onRolesChange }: ColumnsProps): ColumnDef<User
               <span className="block truncate" title={row.original.organisation ?? undefined}>
                 {row.original.organisation}
               </span>
+            ),
+          } satisfies ColumnDef<UserType>,
+          {
+            // Vide = aucune restriction. Colonne tableau en base : non triable.
+            accessorKey: 'federations',
+            header: 'Fédérations',
+            size: 170,
+            enableSorting: false,
+            cell: ({ row }) => (
+              <div className="flex flex-wrap gap-1">
+                {row.original.federations.map(federation => (
+                  <Badge key={federation} variant="outline">
+                    {federation}
+                  </Badge>
+                ))}
+              </div>
             ),
           } satisfies ColumnDef<UserType>,
         ]),
