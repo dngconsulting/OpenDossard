@@ -5,13 +5,22 @@ import { z } from 'zod';
 
 import { Avatar, AvatarFallback } from '@/components/ui/avatar';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
-import { FieldGroup, FieldSet, StringField, Field, FieldLabel, FieldError } from '@/components/ui/field';
+import { FederationsMultiSelect } from '@/components/ui/federations-multi-select';
+import {
+  FieldGroup,
+  FieldSet,
+  StringField,
+  Field,
+  FieldLabel,
+  FieldError,
+  FieldDescription,
+} from '@/components/ui/field';
 import { Form } from '@/components/ui/form';
 import { PhoneField } from '@/components/ui/phone-field';
 import { phoneSchema, toPhoneDigits } from '@/components/ui/phone-schema';
 import { RolesMultiSelect } from '@/components/ui/roles-multi-select';
 import { useCreateUser, useUpdateUser } from '@/hooks/useUsers';
-import type { UserType } from '@/types/users';
+import { USER_FEDERATIONS, canHaveFederations, type UserType } from '@/types/users';
 import { showSuccessToast } from '@/utils/error-handler/error-handler';
 
 import { UserClubsSection } from './UserClubsSection';
@@ -25,6 +34,7 @@ const createFormSchema = (isCreating: boolean) =>
       phone: phoneSchema,
       organisation: z.string().optional(),
       roles: z.string().min(1, 'Au moins un rôle est requis'),
+      federations: z.array(z.enum(USER_FEDERATIONS)),
       password: isCreating
         ? z.string().min(8, 'Le mot de passe doit contenir au moins 8 caractères')
         : z.string().optional(),
@@ -73,6 +83,7 @@ export const UserForm = ({ user, isCreating, onSuccess, formId, onPendingChange 
       phone: toPhoneDigits(user?.phone),
       organisation: user?.organisation ?? '',
       roles: user?.roles ?? 'ORGANISATEUR',
+      federations: user?.federations ?? [],
       password: '',
       confirmPassword: '',
     },
@@ -82,9 +93,12 @@ export const UserForm = ({ user, isCreating, onSuccess, formId, onPendingChange 
   const watchedLastName = form.watch('lastName');
   const watchedRoles = form.watch('roles');
   const isOrganisateur = watchedRoles?.split(',').includes('ORGANISATEUR') ?? false;
+  const showFederations = canHaveFederations(watchedRoles ?? '');
 
   const onSubmit = async (data: FormValues) => {
     onPendingChange?.(true);
+    // Champ masqué (super admin) : la liste repart à vide, comme côté API.
+    const federations = canHaveFederations(data.roles) ? data.federations : [];
     try {
       if (isCreating) {
         await createUser.mutateAsync({
@@ -94,6 +108,7 @@ export const UserForm = ({ user, isCreating, onSuccess, formId, onPendingChange 
           phone: data.phone || null,
           organisation: data.organisation?.trim() || null,
           roles: data.roles,
+          federations,
           password: data.password!,
         });
         showSuccessToast('Utilisateur créé avec succès');
@@ -107,6 +122,7 @@ export const UserForm = ({ user, isCreating, onSuccess, formId, onPendingChange 
             phone: data.phone || null,
             organisation: data.organisation?.trim() || null,
             roles: data.roles,
+            federations,
           },
         });
         showSuccessToast('Utilisateur mis à jour avec succès');
@@ -187,6 +203,19 @@ export const UserForm = ({ user, isCreating, onSuccess, formId, onPendingChange 
                         <FieldError errors={[form.formState.errors.roles]} />
                       )}
                     </Field>
+
+                    {showFederations && (
+                      <Field>
+                        <FieldLabel>Fédérations</FieldLabel>
+                        <FederationsMultiSelect
+                          federations={form.watch('federations')}
+                          onChange={value => form.setValue('federations', value, { shouldDirty: true })}
+                        />
+                        <FieldDescription>
+                          Aucune fédération sélectionnée = accès à toutes les fédérations
+                        </FieldDescription>
+                      </Field>
+                    )}
                   </FieldSet>
                 </FieldGroup>
               </div>

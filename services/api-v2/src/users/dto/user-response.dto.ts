@@ -1,5 +1,6 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 
+import { Federation } from '../../common/enums';
 import { UserEntity } from '../entities/user.entity';
 
 /**
@@ -15,6 +16,7 @@ export class UserResponseDto {
   @ApiPropertyOptional() roles: string;
   @ApiPropertyOptional() phone: string;
   @ApiPropertyOptional() organisation: string | null;
+  @ApiProperty({ enum: Federation, isArray: true }) federations: Federation[];
   @ApiPropertyOptional() firebaseUid?: string | null;
   @ApiPropertyOptional() signInProvider?: string | null;
   @ApiPropertyOptional() createdAt?: Date | null;
@@ -32,6 +34,7 @@ export function toUserResponse(user: UserEntity): UserResponseDto {
     roles: user.roles,
     phone: user.phone,
     organisation: user.organisation,
+    federations: user.federations,
     firebaseUid: user.firebaseUid,
     signInProvider: user.signInProvider,
     createdAt: user.createdAt,

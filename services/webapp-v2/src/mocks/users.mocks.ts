@@ -9,6 +9,7 @@ export const users: UserType[] = [
     phone: '0623278893',
     organisation: 'TOAC Cyclisme',
     roles: 'ADMIN,ORGANISATEUR',
+    federations: [],
   },
   {
     id: 2,
@@ -18,6 +19,7 @@ export const users: UserType[] = [
     phone: '0623278893',
     organisation: 'VC Castelginest',
     roles: 'ORGANISATEUR',
+    federations: [],
   },
   {
     id: 3,
@@ -27,6 +29,7 @@ export const users: UserType[] = [
     phone: '0623278893',
     organisation: null,
     roles: 'ADMIN',
+    federations: [],
   },
   {
     id: 4,
@@ -36,6 +39,7 @@ export const users: UserType[] = [
     phone: '0623278893',
     organisation: 'Comité FSGT 31',
     roles: 'ORGANISATEUR',
+    federations: [],
   },
   // Users mobile Firebase (onglet Dossardeur) : pas d'email persisté,
   // identifiés par leur firebaseUid
@@ -47,6 +51,7 @@ export const users: UserType[] = [
     phone: '',
     organisation: null,
     roles: 'MOBILE',
+    federations: [],
     firebaseUid: 'mockFirebaseUidLeaMartin0001',
   },
   {
@@ -57,6 +62,7 @@ export const users: UserType[] = [
     phone: '',
     organisation: null,
     roles: 'MOBILE',
+    federations: [],
     firebaseUid: 'mockFirebaseUidHugoBernard02',
   },
 ];
