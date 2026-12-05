@@ -7,6 +7,8 @@
 export type UfolepELicenceType = 'ROUTE' | 'CX';
 
 export type UfolepELicence = {
+  /** Numéro de la ligne dans le fichier (la ligne 1 est l'en-tête). */
+  line: number;
   licenceNumber: string;
   name: string;
   firstName: string;
@@ -190,7 +192,7 @@ function parseGender(value: string): string | undefined {
   return undefined;
 }
 
-export function parseUfolepELicence(row: Record<string, string>): UfolepELicence {
+export function parseUfolepELicence(row: Record<string, string>, index = 0): UfolepELicence {
   const { name, firstName } = splitNomPrenom(row['Nom prenom'] ?? '');
   const elicenceType = ELICENCE_TYPES[row.type_carte ?? ''];
   const cateaLabel = (row.categorie_age ?? '').replace(/\s+/g, ' ').trim();
@@ -202,6 +204,7 @@ export function parseUfolepELicence(row: Record<string, string>): UfolepELicence
   const birthYear = (row.date_naissance ?? '').match(/(\d{4})$/)?.[1];
 
   return {
+    line: index + 2,
     licenceNumber: (row.code_adherent ?? '').trim().toUpperCase(),
     name,
     firstName,

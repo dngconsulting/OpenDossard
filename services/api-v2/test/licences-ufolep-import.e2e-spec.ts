@@ -5,7 +5,7 @@ import { DataSource } from 'typeorm';
 import { getApp, getAuthHelper } from './setup-e2e';
 import { ClubEntity } from '../src/clubs/entities/club.entity';
 import { Federation } from '../src/common/enums';
-import { UfolepImportResultDto } from '../src/licences/dto';
+import { ImportResultDto } from '../src/licences/dto';
 import { LicenceEntity } from '../src/licences/entities/licence.entity';
 import { UserEntity } from '../src/users/entities/user.entity';
 
@@ -129,6 +129,27 @@ describe('Import e-licence UFOLEP (e2e)', () => {
       await importFile(one()).expect(201);
     });
 
+    it('l’import FSGT renvoie les compteurs et le même rapport CSV', async () => {
+      const csv = [
+        'Code adhérent;Nom;Prénom;Genre;Nom Club;Saison',
+        '12345678;DUPONT;Jean;M;CLUB INCONNU;2027',
+        ';SANS;Numero;M;CLUB INCONNU;2027',
+      ].join('\n');
+      const res = await request(getApp().getHttpServer())
+        .post(`${API}/import-fsgt`)
+        .set('Authorization', `Bearer ${adminToken}`)
+        .attach('file', Buffer.from(csv), 'fsgt.csv')
+        .expect(201);
+
+      const body = res.body as ImportResultDto;
+      expect(body.summary).toMatchObject({ total: 2, created: 0, skipped: 2 });
+      expect(body.report.trim().split('\r\n')).toEqual([
+        '"ligne";"resultat";"numero_licence";"nom";"prenom";"club";"detail";"avertissements"',
+        '"2";"ignorée";"12345678";"DUPONT";"Jean";"CLUB INCONNU";"Club ""CLUB INCONNU"" introuvable";""',
+        '"3";"ignorée";"";"SANS";"Numero";"CLUB INCONNU";"Champs obligatoires manquants (numéro, prénom, nom, genre, club elicence ou saison)";""',
+      ]);
+    });
+
     it('un admin sans fédération ou rattaché aux deux importe les deux', async () => {
       await importFile(one()).expect(201);
       await importFsgt().expect(201);
@@ -170,7 +191,7 @@ describe('Import e-licence UFOLEP (e2e)', () => {
       }),
     ]).expect(201);
 
-    const body = res.body as UfolepImportResultDto;
+    const body = res.body as ImportResultDto;
     // Fichier daté du 01/10/2026 : saison en cours 2027.
     expect(body.saison).toBe('2027');
     expect(body.summary).toMatchObject({ total: 4, created: 2, skipped: 2, clubsCreated: 1 });
@@ -194,6 +215,19 @@ describe('Import e-licence UFOLEP (e2e)', () => {
       saison: '2027',
     });
     expect(byNumber.get('031_00000003')).toMatchObject({ saison: '2026' });
+
+    // Le rapport reprend les 4 lignes du fichier dans l'ordre, ignorées comprises.
+    const report = body.report.trim().split('\r\n').slice(1);
+    expect(report.map(line => line.split(';').slice(0, 3).join(';'))).toEqual([
+      '"2";"créée";"031_00000001"',
+      '"3";"ignorée";"031_00000002"',
+      '"4";"créée";"031_00000003"',
+      '"5";"ignorée";"031_00000004"',
+      '"";"club créé";""',
+    ]);
+    expect(report[1]).toContain(
+      '"MARTIN";"LUC";"VELO CLUB DE TEST";"Licence au statut « Annulée »"',
+    );
   });
 
   it('refuse le fichier en bloc et n’enregistre rien si une ligne est hors format', async () => {
@@ -230,10 +264,15 @@ describe('Import e-licence UFOLEP (e2e)', () => {
       elicence({ code_adherent: '031_00000001', 'Nom prenom': 'DURAND Paul' }),
     ]).expect(201);
 
-    const body = res.body as UfolepImportResultDto;
+    const body = res.body as ImportResultDto;
     // Le club existant est lié par son nom, pas recréé.
     expect(body.summary).toMatchObject({ updated: 1, created: 0, clubsLinked: 1, clubsCreated: 0 });
-    expect(body.details.warnings).toHaveLength(1);
+    // Rapport : une ligne par licence du fichier, puis les clubs.
+    expect(body.report.trim().split('\r\n')).toEqual([
+      '"ligne";"resultat";"numero_licence";"nom";"prenom";"club";"detail";"avertissements"',
+      '"2";"mise à jour";"031_00000001";"DURAND";"PAUL";"VELO-CLUB DE TEST";"n°: 03100000001 → 031_00000001 | saison: 2026 → 2027 | catéA: AM 30/39 → AM 40/49";"Catégorie CX OD « 3 » ≠ e-licence « 2 »"',
+      '"";"club lié";"";"";"";"VELO-CLUB DE TEST";"031555001 - VELO CLUB DE TEST";""',
+    ]);
 
     const [licence] = await licences();
     expect(licence).toMatchObject({
@@ -286,7 +325,7 @@ describe('Import e-licence UFOLEP (e2e)', () => {
       .attach('file', Buffer.from(csv, 'latin1'), 'licences.csv')
       .expect(201);
 
-    expect((res.body as UfolepImportResultDto).summary).toMatchObject({ created: 1 });
+    expect((res.body as ImportResultDto).summary).toMatchObject({ created: 1 });
     expect((await licences())[0]).toMatchObject({ licenceNumber: '031_00000001', catevCX: '2' });
   });
 });

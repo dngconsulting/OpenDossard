@@ -5,7 +5,14 @@ import { LicenceEntity } from './entities/licence.entity';
 import { ClubEntity } from '../clubs/entities/club.entity';
 import { Federation } from '../common/enums';
 import { readUfolepRows, UfolepFileError } from './ufolep-file.reader';
-import { UfolepImportResultDto } from './dto';
+import { ImportResultDto } from './dto';
+import {
+  buildImportReportCsv,
+  IMPORT_RESULT,
+  ImportReportRow,
+  joinDetails,
+  summarizeImportReport,
+} from './import-report';
 import {
   comparisonKey,
   isUfolepLicenceNumber,
@@ -31,7 +38,8 @@ const clubKey = (name: string, dept: string | undefined | null): string =>
 type Context = {
   /** Saison en cours à la date du fichier. */
   fileSeason: number;
-  result: UfolepImportResultDto;
+  /** Clubs créés ou liés, ajoutés à la fin du rapport. */
+  clubRows: ImportReportRow[];
   stamp: string;
   clubsByElicenceName: Map<string, ClubEntity>;
   unlinkedClubsByName: Map<string, ClubEntity>;
@@ -64,40 +72,31 @@ export class UfolepImportService {
    * - La catégorie de valeur d'une licence existante n'est jamais écrasée
    *   (avertissement).
    */
-  async importFromFile(buffer: Buffer, author?: string): Promise<UfolepImportResultDto> {
+  async importFromFile(buffer: Buffer, author?: string): Promise<ImportResultDto> {
     const { elicences, fileSeason } = this.readELicences(buffer);
-    const result: UfolepImportResultDto = {
-      saison: String(fileSeason),
-      summary: {
-        total: elicences.length,
-        created: 0,
-        updated: 0,
-        unchanged: 0,
-        skipped: 0,
-        clubsLinked: 0,
-        clubsCreated: 0,
-      },
-      details: {
-        created: [],
-        updated: [],
-        warnings: [],
-        skipped: [],
-        clubsLinked: [],
-        clubsCreated: [],
-      },
-    };
-    const accepted = this.filterELicences(elicences, result);
+    // Une ligne de rapport par ligne du fichier, dans l'ordre du fichier.
+    const rows: ImportReportRow[] = [];
+    const accepted = this.filterELicences(elicences, rows);
+    let clubRows: ImportReportRow[] = [];
 
     // Une seule transaction : en cas d'erreur, rien n'est enregistré.
     await this.dataSource.transaction(async manager => {
-      const context = await this.buildContext(manager, accepted, author, fileSeason, result);
+      const context = await this.buildContext(manager, accepted, author, fileSeason);
       for (const elicence of accepted) {
-        this.importELicence(elicence, context);
+        rows.push(this.importELicence(elicence, context));
       }
       await manager.save([...context.clubsToSave], { chunk: SAVE_CHUNK });
       await manager.save(context.licencesToSave, { chunk: SAVE_CHUNK });
+      clubRows = context.clubRows;
     });
-    return result;
+
+    rows.sort((left, right) => (left.line ?? 0) - (right.line ?? 0));
+    const report = [...rows, ...clubRows];
+    return {
+      saison: String(fileSeason),
+      summary: summarizeImportReport(report),
+      report: buildImportReportCsv(report),
+    };
   }
 
   private readELicences(buffer: Buffer): { elicences: UfolepELicence[]; fileSeason: number } {
@@ -110,27 +109,23 @@ export class UfolepImportService {
     }
   }
 
-  /** Écarte les licences non importables et ne garde qu'une licence par numéro. */
-  private filterELicences(
-    elicences: UfolepELicence[],
-    result: UfolepImportResultDto,
-  ): UfolepELicence[] {
+  /**
+   * Écarte les licences non importables (une ligne « ignorée » au rapport) et
+   * ne garde qu'une licence par numéro.
+   */
+  private filterELicences(elicences: UfolepELicence[], rows: ImportReportRow[]): UfolepELicence[] {
     const acceptedEtats = new Set([UFOLEP_ETAT_ACTIVE, UFOLEP_ETAT_EXPIREE]);
 
     const seen = new Set<string>();
     const accepted: UfolepELicence[] = [];
     const skip = (elicence: UfolepELicence, reason: string) => {
-      result.summary.skipped++;
-      result.details.skipped.push({
-        rider: `${elicence.firstName || '?'} ${elicence.name || '?'} (${elicence.licenceNumber || '?'})`,
-        reason,
-      });
+      rows.push({ ...this.reportRow(elicence), result: IMPORT_RESULT.skipped, detail: reason });
     };
 
     for (const elicence of elicences) {
-      if (!acceptedEtats.has(elicence.etat))
+      if (!acceptedEtats.has(elicence.etat)) {
         skip(elicence, `Licence au statut « ${elicence.etat} »`);
-      else if (!elicence.elicenceType) skip(elicence, 'Type de licence inconnu');
+      } else if (!elicence.elicenceType) skip(elicence, 'Type de licence inconnu');
       else if (!isUfolepLicenceNumber(elicence.licenceNumber)) skip(elicence, 'Numéro hors format');
       else if (!elicence.name || !elicence.firstName) skip(elicence, 'Nom ou prénom manquant');
       else if (!elicence.clubName) skip(elicence, 'Club manquant');
@@ -143,12 +138,24 @@ export class UfolepImportService {
     return accepted;
   }
 
+  /** Ligne de rapport d'une licence du fichier, avant de connaître son résultat. */
+  private reportRow(elicence: UfolepELicence): ImportReportRow {
+    return {
+      line: elicence.line,
+      result: IMPORT_RESULT.unchanged,
+      licenceNumber: elicence.licenceNumber,
+      name: elicence.name,
+      firstName: elicence.firstName,
+      club: elicence.clubName,
+      warnings: [],
+    };
+  }
+
   private async buildContext(
     manager: EntityManager,
     elicences: UfolepELicence[],
     author: string | undefined,
     fileSeason: number,
-    result: UfolepImportResultDto,
   ): Promise<Context> {
     const clubs = await manager.find(ClubEntity, { where: { fede: Federation.UFOLEP } });
     const clubsByElicenceName = new Map<string, ClubEntity>();
@@ -189,7 +196,7 @@ export class UfolepImportService {
 
     return {
       fileSeason,
-      result,
+      clubRows: [],
       stamp: author ? `${author}/ImportUFOLEP` : 'ImportUFOLEP',
       clubsByElicenceName,
       unlinkedClubsByName,
@@ -213,19 +220,21 @@ export class UfolepImportService {
     const key = clubKey(elicence.clubName, dept);
 
     let club = context.unlinkedClubsByName.get(key);
-    const detail = { club: club?.longName ?? elicence.clubName, elicenceName: elicence.clubRaw };
+    const linked = !!club;
     if (club) {
       context.unlinkedClubsByName.delete(key);
-      context.result.summary.clubsLinked++;
-      context.result.details.clubsLinked.push(detail);
     } else {
       club = new ClubEntity();
       club.longName = elicence.clubName;
       club.dept = dept as string;
       club.fede = Federation.UFOLEP;
-      context.result.summary.clubsCreated++;
-      context.result.details.clubsCreated.push(detail);
     }
+    context.clubRows.push({
+      result: linked ? IMPORT_RESULT.clubLinked : IMPORT_RESULT.clubCreated,
+      club: club.longName,
+      detail: elicence.clubRaw,
+      warnings: [],
+    });
     club.elicenceName = elicence.clubRaw;
     club.author = context.stamp;
     club.lastChanged = new Date();
@@ -234,15 +243,15 @@ export class UfolepImportService {
     return club;
   }
 
-  private findExisting(elicence: UfolepELicence, context: Context): LicenceEntity | undefined {
+  private findExisting(
+    elicence: UfolepELicence,
+    row: ImportReportRow,
+    context: Context,
+  ): LicenceEntity | undefined {
     const byNumber = context.licencesByNumber.get(elicence.licenceNumber);
     if (byNumber) {
       if (context.duplicateNumbers.has(elicence.licenceNumber)) {
-        this.warn(
-          byNumber,
-          'Plusieurs licences OD portent ce numéro : doublon à fusionner',
-          context,
-        );
+        row.warnings.push('Plusieurs licences OD portent ce numéro : doublon à fusionner');
       }
       return byNumber;
     }
@@ -254,26 +263,21 @@ export class UfolepImportService {
     return candidates[0];
   }
 
-  private importELicence(elicence: UfolepELicence, context: Context): void {
+  private importELicence(elicence: UfolepELicence, context: Context): ImportReportRow {
+    const row = this.reportRow(elicence);
     const club = this.resolveClub(elicence, context);
-    const existing = this.findExisting(elicence, context);
-    if (existing) this.updateLicence(existing, elicence, club, context);
-    else this.createLicence(elicence, club, context);
-  }
-
-  private warn(licence: LicenceEntity, message: string, context: Context): void {
-    context.result.details.warnings.push({
-      licenceNumber: licence.licenceNumber,
-      name: licence.name,
-      firstName: licence.firstName,
-      message,
-    });
+    row.club = club.longName;
+    const existing = this.findExisting(elicence, row, context);
+    if (existing) this.updateLicence(existing, elicence, club, row, context);
+    else this.createLicence(elicence, club, row, context);
+    return row;
   }
 
   private updateLicence(
     existing: LicenceEntity,
     elicence: UfolepELicence,
     club: ClubEntity,
+    row: ImportReportRow,
     context: Context,
   ): void {
     const changes: string[] = [];
@@ -294,14 +298,12 @@ export class UfolepImportService {
     const sameName = comparisonKey(existing.name) === comparisonKey(elicence.name);
     const sameFirstName = comparisonKey(existing.firstName) === comparisonKey(elicence.firstName);
     if (!sameName || !sameFirstName) {
-      this.warn(
-        existing,
-        `Identité OD ≠ e-licence « ${elicence.name} ${elicence.firstName} » (${elicence.licenceNumber})` +
+      row.warnings.push(
+        `Identité OD « ${existing.name} ${existing.firstName} » ≠ e-licence` +
           (sameName || sameFirstName ? '' : ' : licence non mise à jour'),
-        context,
       );
       if (!sameName && !sameFirstName) {
-        context.result.summary.unchanged++;
+        row.club = existing.club;
         return;
       }
     }
@@ -309,11 +311,7 @@ export class UfolepImportService {
     set('licenceNumber', 'n°', elicence.licenceNumber);
     if (!existing.gender) set('gender', 'genre', elicence.gender);
     else if (elicence.gender && existing.gender !== elicence.gender) {
-      this.warn(
-        existing,
-        `Genre OD « ${existing.gender} » ≠ e-licence « ${elicence.gender} »`,
-        context,
-      );
+      row.warnings.push(`Genre OD « ${existing.gender} » ≠ e-licence « ${elicence.gender} »`);
     }
     if (!existing.birthYear) set('birthYear', 'année naiss.', elicence.birthYear);
 
@@ -325,7 +323,7 @@ export class UfolepImportService {
       set('catea', 'catéA', elicence.catea);
     } else if (!UFOLEP_CATEA_CODES.has(existing.catea)) {
       set('catea', 'catéA', 'NC');
-      this.warn(existing, `Catégorie d'âge « ${elicence.cateaLabel} » hors matrice : NC`, context);
+      row.warnings.push(`Catégorie d'âge « ${elicence.cateaLabel} » hors matrice : NC`);
     }
 
     // Catégorie de valeur : jamais écrasée sur une licence existante.
@@ -334,37 +332,29 @@ export class UfolepImportService {
     if (elicence.catev) {
       if (!existing[catevField]) set(catevField, catevField, elicence.catev);
       else if (existing[catevField] !== elicence.catev) {
-        this.warn(
-          existing,
+        row.warnings.push(
           `Catégorie ${catevLabel} OD « ${existing[catevField]} » ≠ e-licence « ${elicence.catev} »`,
-          context,
         );
       }
     }
 
-    if (changes.length === 0) {
-      context.result.summary.unchanged++;
-      return;
-    }
+    if (changes.length === 0) return;
     existing.lastChanged = new Date();
     existing.author = context.stamp;
     context.licencesToSave.push(existing);
-    context.result.summary.updated++;
-    context.result.details.updated.push({
-      licenceNumber: existing.licenceNumber,
-      name: existing.name,
-      firstName: existing.firstName,
-      changes,
-    });
+    row.result = IMPORT_RESULT.updated;
+    row.detail = joinDetails(changes);
   }
 
-  private createLicence(elicence: UfolepELicence, club: ClubEntity, context: Context): void {
+  private createLicence(
+    elicence: UfolepELicence,
+    club: ClubEntity,
+    row: ImportReportRow,
+    context: Context,
+  ): void {
     if (!elicence.gender) {
-      context.result.summary.skipped++;
-      context.result.details.skipped.push({
-        rider: `${elicence.firstName} ${elicence.name} (${elicence.licenceNumber})`,
-        reason: 'Sexe manquant',
-      });
+      row.result = IMPORT_RESULT.skipped;
+      row.detail = 'Sexe manquant';
       return;
     }
     const licence = new LicenceEntity();
@@ -376,34 +366,27 @@ export class UfolepImportService {
     if (elicence.dept) licence.dept = elicence.dept;
     if (elicence.birthYear) licence.birthYear = elicence.birthYear;
     licence.catea = elicence.catea ?? 'NC';
-    if (elicence.catev)
+    if (elicence.catev) {
       licence[elicence.elicenceType === 'CX' ? 'catevCX' : 'catev'] = elicence.catev;
+    }
     licence.fede = Federation.UFOLEP;
     licence.saison = ufolepLicenceSeason(elicence.etat, context.fileSeason);
     licence.lastChanged = new Date();
     licence.author = context.stamp;
 
     if (!elicence.catea) {
-      this.warn(licence, `Catégorie d'âge « ${elicence.cateaLabel} » hors matrice : NC`, context);
+      row.warnings.push(`Catégorie d'âge « ${elicence.cateaLabel} » hors matrice : NC`);
     }
     const key = identityKey(elicence.name, elicence.firstName, elicence.dept);
     const homonym = context.homonymsByIdentity.get(key);
     if (homonym) {
-      this.warn(
-        licence,
+      row.warnings.push(
         `Doublon possible : même nom, prénom et département que la licence ${homonym.licenceNumber}`,
-        context,
       );
     } else {
       context.homonymsByIdentity.set(key, licence);
     }
     context.licencesToSave.push(licence);
-    context.result.summary.created++;
-    context.result.details.created.push({
-      licenceNumber: licence.licenceNumber,
-      name: licence.name,
-      firstName: licence.firstName,
-      club: licence.club,
-    });
+    row.result = IMPORT_RESULT.created;
   }
 }

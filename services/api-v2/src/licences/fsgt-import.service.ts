@@ -10,7 +10,16 @@ import {
   formatDepartement,
   parseElicenceCsv,
 } from './fsgt-elicence.utils';
+import {
+  buildImportReportCsv,
+  IMPORT_RESULT,
+  ImportReportRow,
+  joinDetails,
+  summarizeImportReport,
+} from './import-report';
 import { Federation } from '../common/enums';
+
+type FsgtELicence = ReturnType<typeof parseElicenceCsv>[number];
 
 @Injectable()
 export class FsgtImportService {
@@ -25,18 +34,13 @@ export class FsgtImportService {
    * Importe les licences FSGT depuis un export CSV e-licence (Exalto)
    */
   async importFromCsv(fileContent: string, author?: string): Promise<ImportResultDto> {
-    let rows;
+    let elicences: FsgtELicence[];
     try {
-      rows = parseElicenceCsv(fileContent);
+      elicences = parseElicenceCsv(fileContent);
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
       throw new BadRequestException(`Erreur de parsing CSV : ${message}`);
     }
-
-    const result: ImportResultDto = {
-      summary: { total: rows.length, created: 0, updated: 0, unchanged: 0, skipped: 0 },
-      details: { created: [], updated: [], warnings: [], skipped: [] },
-    };
 
     // Pre-load ALL clubs and build a Map by elicenceName
     const allClubs = await this.clubRepository.find();
@@ -48,7 +52,9 @@ export class FsgtImportService {
     }
 
     // Pre-load existing licences by licence number (FSGT only)
-    const licenceNumbers = rows.map(r => r.licenceNumber).filter((num): num is string => !!num);
+    const licenceNumbers = elicences
+      .map(elicence => elicence.licenceNumber)
+      .filter((num): num is string => !!num);
     const uniqueNumbers = [...new Set(licenceNumbers)];
 
     const licenceByNumber = new Map<string, LicenceEntity>();
@@ -68,43 +74,51 @@ export class FsgtImportService {
       }
     }
 
-    for (const row of rows) {
+    // Une ligne de rapport par ligne du fichier (la ligne 1 est l'en-tête).
+    const rows: ImportReportRow[] = [];
+    for (const [index, elicence] of elicences.entries()) {
+      const row: ImportReportRow = {
+        line: index + 2,
+        result: IMPORT_RESULT.unchanged,
+        licenceNumber: elicence.licenceNumber,
+        name: elicence.name,
+        firstName: elicence.firstName,
+        club: elicence.elicenceClubName,
+        warnings: [],
+      };
+      rows.push(row);
+
       if (
-        !row.licenceNumber ||
-        !row.firstName ||
-        !row.name ||
-        !row.gender ||
-        !row.elicenceClubName ||
-        !row.saison
+        !elicence.licenceNumber ||
+        !elicence.firstName ||
+        !elicence.name ||
+        !elicence.gender ||
+        !elicence.elicenceClubName ||
+        !elicence.saison
       ) {
-        result.summary.skipped++;
-        result.details.skipped.push({
-          rider: `${row.firstName ?? '?'} ${row.name ?? '?'}`,
-          reason:
-            'Champs obligatoires manquants (numéro, prénom, nom, genre, club elicence ou saison)',
-        });
+        row.result = IMPORT_RESULT.skipped;
+        row.detail =
+          'Champs obligatoires manquants (numéro, prénom, nom, genre, club elicence ou saison)';
         continue;
       }
 
-      const changes: string[] = [];
-
       // 1. Search by licence number from pre-loaded Map
-      let existing = licenceByNumber.get(row.licenceNumber) || null;
+      let existing = licenceByNumber.get(elicence.licenceNumber) || null;
 
       // 2. Fallback: search by birthYear + name + firstName (rare case, still requires DB query)
-      if (!existing && row.birthDay) {
-        const birthYear = extractBirthYear(row.birthDay);
+      if (!existing && elicence.birthDay) {
+        const birthYear = extractBirthYear(elicence.birthDay);
         existing = await this.licenceRepository
           .createQueryBuilder('l')
           .where(
             "REPLACE(LOWER(unaccent(l.firstName)), '-', ' ') = LOWER(:firstName) AND l.name = :name AND l.birthYear = :birthYear AND l.fede = 'FSGT'",
             {
-              firstName: row.firstName
+              firstName: elicence.firstName
                 .normalize('NFD')
                 .replace(/[\u0300-\u036f]/g, '')
                 .replace(/-/g, ' ')
                 .toLowerCase(),
-              name: row.name,
+              name: elicence.name,
               birthYear,
             },
           )
@@ -112,172 +126,152 @@ export class FsgtImportService {
       }
 
       if (existing) {
-        await this.updateExistingLicence(
-          existing,
-          row,
-          changes,
-          result,
-          author,
-          clubByElicenceName,
-        );
+        await this.updateExistingLicence(existing, elicence, row, author, clubByElicenceName);
       } else {
-        await this.createNewLicence(row, result, author, clubByElicenceName);
+        await this.createNewLicence(elicence, row, author, clubByElicenceName);
       }
     }
 
-    return result;
+    return {
+      summary: summarizeImportReport(rows),
+      report: buildImportReportCsv(rows),
+    };
   }
 
   private async updateExistingLicence(
     existing: LicenceEntity,
-    row: ReturnType<typeof parseElicenceCsv>[number],
-    changes: string[],
-    result: ImportResultDto,
-    author?: string,
-    clubByElicenceName?: Map<string, ClubEntity>,
+    elicence: FsgtELicence,
+    row: ImportReportRow,
+    author: string | undefined,
+    clubByElicenceName: Map<string, ClubEntity>,
   ): Promise<void> {
+    const changes: string[] = [];
+
     // Club
-    if (row.elicenceClubName) {
-      const club = clubByElicenceName?.get(row.elicenceClubName) ?? null;
+    if (elicence.elicenceClubName) {
+      const club = clubByElicenceName.get(elicence.elicenceClubName) ?? null;
       if (club && club.longName && existing.club !== club.longName) {
         changes.push(`club: ${existing.club ?? '∅'} → ${club.longName}`);
         existing.club = club.longName;
       }
     }
     // Licence number
-    if (row.licenceNumber && existing.licenceNumber !== row.licenceNumber) {
-      changes.push(`n°: ${existing.licenceNumber ?? '∅'} → ${row.licenceNumber}`);
-      existing.licenceNumber = row.licenceNumber;
+    if (elicence.licenceNumber && existing.licenceNumber !== elicence.licenceNumber) {
+      changes.push(`n°: ${existing.licenceNumber ?? '∅'} → ${elicence.licenceNumber}`);
+      existing.licenceNumber = elicence.licenceNumber;
     }
     // FirstName
-    if (row.firstName && existing.firstName?.trim() !== row.firstName) {
-      changes.push(`prénom: ${existing.firstName} → ${row.firstName}`);
-      existing.firstName = row.firstName;
+    if (elicence.firstName && existing.firstName?.trim() !== elicence.firstName) {
+      changes.push(`prénom: ${existing.firstName} → ${elicence.firstName}`);
+      existing.firstName = elicence.firstName;
     }
     // Name
-    if (row.name && existing.name?.trim() !== row.name) {
-      changes.push(`nom: ${existing.name} → ${row.name}`);
-      existing.name = row.name;
+    if (elicence.name && existing.name?.trim() !== elicence.name) {
+      changes.push(`nom: ${existing.name} → ${elicence.name}`);
+      existing.name = elicence.name;
     }
     // Saison
-    if (row.saison && existing.saison?.trim() !== row.saison) {
-      changes.push(`saison: ${existing.saison ?? '∅'} → ${row.saison}`);
-      existing.saison = row.saison;
+    if (elicence.saison && existing.saison?.trim() !== elicence.saison) {
+      changes.push(`saison: ${existing.saison ?? '∅'} → ${elicence.saison}`);
+      existing.saison = elicence.saison;
     }
     // Catev Route — warn if conflict, set if empty
-    if (row.catev) {
+    if (elicence.catev) {
       if (!existing.catev) {
-        changes.push(`catev: ∅ → ${row.catev}`);
-        existing.catev = row.catev;
-      } else if (existing.catev !== row.catev) {
-        result.details.warnings.push({
-          licenceNumber: existing.licenceNumber,
-          name: existing.name,
-          firstName: existing.firstName,
-          message: `Catégorie Route OD "${existing.catev}" ≠ elicence "${row.catev}"`,
-        });
+        changes.push(`catev: ∅ → ${elicence.catev}`);
+        existing.catev = elicence.catev;
+      } else if (existing.catev !== elicence.catev) {
+        row.warnings.push(`Catégorie Route OD "${existing.catev}" ≠ elicence "${elicence.catev}"`);
       }
     }
     // Catev CX
-    if (row.catevCX) {
+    if (elicence.catevCX) {
       if (!existing.catevCX) {
-        changes.push(`catevCX: ∅ → ${row.catevCX}`);
-        existing.catevCX = row.catevCX;
-      } else if (existing.catevCX !== row.catevCX) {
-        result.details.warnings.push({
-          licenceNumber: existing.licenceNumber,
-          name: existing.name,
-          firstName: existing.firstName,
-          message: `Catégorie CX OD "${existing.catevCX}" ≠ elicence "${row.catevCX}"`,
-        });
+        changes.push(`catevCX: ∅ → ${elicence.catevCX}`);
+        existing.catevCX = elicence.catevCX;
+      } else if (existing.catevCX !== elicence.catevCX) {
+        row.warnings.push(`Catégorie CX OD "${existing.catevCX}" ≠ elicence "${elicence.catevCX}"`);
       }
     }
     // Catea (from birthYear + gender)
-    if (row.birthDay && row.gender) {
-      const birthYear = extractBirthYear(row.birthDay);
-      const catea = computeCateaFromBirthYear(birthYear, row.gender);
+    if (elicence.birthDay && elicence.gender) {
+      const birthYear = extractBirthYear(elicence.birthDay);
+      const catea = computeCateaFromBirthYear(birthYear, elicence.gender);
       if (catea && catea !== existing.catea) {
         changes.push(`catéA: ${existing.catea ?? '∅'} → ${catea}`);
         existing.catea = catea;
       }
     }
     // BirthYear
-    if (row.birthDay) {
-      const birthYear = extractBirthYear(row.birthDay);
+    if (elicence.birthDay) {
+      const birthYear = extractBirthYear(elicence.birthDay);
       if (birthYear !== existing.birthYear) {
         changes.push(`année naiss.: ${existing.birthYear ?? '∅'} → ${birthYear}`);
         existing.birthYear = birthYear;
       }
     }
     // Dept
-    if (row.dept) {
-      const formatted = formatDepartement(row.dept);
+    if (elicence.dept) {
+      const formatted = formatDepartement(elicence.dept);
       if (formatted !== existing.dept) {
         changes.push(`dept: ${existing.dept ?? '∅'} → ${formatted}`);
         existing.dept = formatted;
       }
     }
 
-    if (changes.length > 0) {
-      existing.lastChanged = new Date();
-      existing.author = author ? `${author}/ImportCSV` : 'ImportCSV';
-      await this.licenceRepository.save(existing);
-      result.summary.updated++;
-      result.details.updated.push({
-        licenceNumber: existing.licenceNumber,
-        name: existing.name,
-        firstName: existing.firstName,
-        changes,
-      });
-    } else {
-      result.summary.unchanged++;
-    }
+    // Le rapport porte l'identité et le club de la licence telle qu'enregistrée.
+    row.licenceNumber = existing.licenceNumber;
+    row.name = existing.name;
+    row.firstName = existing.firstName;
+    row.club = existing.club;
+
+    if (changes.length === 0) return;
+    existing.lastChanged = new Date();
+    existing.author = author ? `${author}/ImportCSV` : 'ImportCSV';
+    await this.licenceRepository.save(existing);
+    row.result = IMPORT_RESULT.updated;
+    row.detail = joinDetails(changes);
   }
 
   private async createNewLicence(
-    row: ReturnType<typeof parseElicenceCsv>[number],
-    result: ImportResultDto,
-    author?: string,
-    clubByElicenceName?: Map<string, ClubEntity>,
+    elicence: FsgtELicence,
+    row: ImportReportRow,
+    author: string | undefined,
+    clubByElicenceName: Map<string, ClubEntity>,
   ): Promise<void> {
-    const club = (row.elicenceClubName && clubByElicenceName?.get(row.elicenceClubName)) || null;
+    const club =
+      (elicence.elicenceClubName && clubByElicenceName.get(elicence.elicenceClubName)) || null;
     if (!club) {
-      result.summary.skipped++;
-      result.details.skipped.push({
-        rider: `${row.firstName} ${row.name} (${row.licenceNumber})`,
-        reason: `Club "${row.elicenceClubName}" introuvable`,
-      });
+      row.result = IMPORT_RESULT.skipped;
+      row.detail = `Club "${elicence.elicenceClubName}" introuvable`;
       return;
     }
 
-    const birthYear = row.birthDay ? extractBirthYear(row.birthDay) : undefined;
+    const birthYear = elicence.birthDay ? extractBirthYear(elicence.birthDay) : undefined;
     const catea =
-      birthYear && row.gender ? computeCateaFromBirthYear(birthYear, row.gender) || 'NC' : 'NC';
+      birthYear && elicence.gender
+        ? computeCateaFromBirthYear(birthYear, elicence.gender) || 'NC'
+        : 'NC';
 
     const newLicence = this.licenceRepository.create({
-      licenceNumber: row.licenceNumber,
-      firstName: row.firstName,
-      name: row.name,
-      gender: row.gender,
+      licenceNumber: elicence.licenceNumber,
+      firstName: elicence.firstName,
+      name: elicence.name,
+      gender: elicence.gender,
       club: club.longName,
-      dept: row.dept ? formatDepartement(row.dept) : undefined,
+      dept: elicence.dept ? formatDepartement(elicence.dept) : undefined,
       birthYear,
       catea,
-      catev: row.catev || undefined,
-      catevCX: row.catevCX || undefined,
+      catev: elicence.catev || undefined,
+      catevCX: elicence.catevCX || undefined,
       fede: Federation.FSGT,
-      saison: row.saison,
+      saison: elicence.saison,
       lastChanged: new Date(),
       author: author ? `${author}/ImportCSV` : 'ImportCSV',
     });
 
     await this.licenceRepository.save(newLicence);
-    result.summary.created++;
-    result.details.created.push({
-      licenceNumber: newLicence.licenceNumber,
-      name: newLicence.name,
-      firstName: newLicence.firstName,
-      club: newLicence.club,
-    });
+    row.result = IMPORT_RESULT.created;
+    row.club = newLicence.club;
   }
 }

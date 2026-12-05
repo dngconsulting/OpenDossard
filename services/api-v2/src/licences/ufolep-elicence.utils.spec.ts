@@ -76,6 +76,7 @@ describe('ufolep-elicence.utils', () => {
   describe('parseUfolepELicence', () => {
     it('lit une licence route adulte', () => {
       expect(parseUfolepELicence(row())).toEqual({
+        line: 2,
         licenceNumber: '031_12345678',
         name: 'DUPONT DE LA TOUR',
         firstName: 'JEAN-FRANCOIS',

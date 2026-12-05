@@ -1,8 +1,12 @@
 import { unzipSync, strFromU8 } from 'fflate';
 import { XMLParser } from 'fast-xml-parser';
 
-/** Taille décompressée maximale acceptée par fichier interne (anti zip-bomb). */
-const MAX_ENTRY_SIZE = 100 * 1024 * 1024;
+/**
+ * Garde-fous anti zip-bomb : taille décompressée totale des fichiers internes
+ * lus, et nombre d'entrées de l'archive.
+ */
+const MAX_TOTAL_SIZE = 50 * 1024 * 1024;
+const MAX_ENTRIES = 200;
 
 const SHEET_PATH = /^xl\/worksheets\/sheet\d+\.xml$/;
 const SHARED_STRINGS_PATH = 'xl/sharedStrings.xml';
@@ -37,16 +41,23 @@ function textOf(node: unknown): string {
  * e-licence UFOLEP n'écrivent que du texte).
  */
 export function readXlsxRows(buffer: Buffer): Record<string, string>[] {
+  // On ne décompresse que ce qui est lu : les chaînes partagées et les feuilles.
   const wanted = (name: string) => name === SHARED_STRINGS_PATH || SHEET_PATH.test(name);
+  let entryCount = 0;
+  let declaredSize = 0;
   const entries = unzipSync(new Uint8Array(buffer), {
     filter: file => {
+      entryCount++;
+      if (entryCount > MAX_ENTRIES) throw new Error('Archive xlsx anormale');
       if (!wanted(file.name)) return false;
-      if (file.originalSize > MAX_ENTRY_SIZE) {
-        throw new Error('Fichier xlsx trop volumineux');
-      }
+      declaredSize += file.originalSize;
+      if (declaredSize > MAX_TOTAL_SIZE) throw new Error('Fichier xlsx trop volumineux');
       return true;
     },
   });
+  // La taille annoncée par l'archive peut mentir : on recompte la taille réelle.
+  const actualSize = Object.values(entries).reduce((total, entry) => total + entry.length, 0);
+  if (actualSize > MAX_TOTAL_SIZE) throw new Error('Fichier xlsx trop volumineux');
 
   const sheetName = Object.keys(entries)
     .filter(name => SHEET_PATH.test(name))

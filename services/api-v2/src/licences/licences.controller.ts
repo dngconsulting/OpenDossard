@@ -39,7 +39,6 @@ import {
   ImportResultDto,
   LicenceLookupResponseDto,
   LicenceSearchResultDto,
-  UfolepImportResultDto,
 } from './dto';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { RolesGuard } from '../auth/guards/roles.guard';
@@ -218,11 +217,11 @@ confirmer l'identité du coureur avant engagement. Retourne un DTO restreint
       },
     },
   })
-  @ApiResponse({ status: 201, description: "Rapport d'import", type: UfolepImportResultDto })
+  @ApiResponse({ status: 201, description: "Rapport d'import", type: ImportResultDto })
   async importUfolep(
     @UploadedFile() file: Express.Multer.File,
     @CurrentUser() user: AuthenticatedUser,
-  ): Promise<UfolepImportResultDto> {
+  ): Promise<ImportResultDto> {
     await this.authorizationService.assertFederationAccess(user, Federation.UFOLEP);
     if (!file) {
       throw new BadRequestException('Fichier manquant');

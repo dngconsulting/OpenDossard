@@ -25,22 +25,17 @@ export type ImportResult = {
   /** Import UFOLEP uniquement : saison en cours à la date du fichier. */
   saison?: string;
   summary: {
+    /** Nombre de lignes du fichier importé. */
     total: number;
     created: number;
     updated: number;
     unchanged: number;
     skipped: number;
-    clubsLinked?: number;
-    clubsCreated?: number;
+    clubsLinked: number;
+    clubsCreated: number;
   };
-  details: {
-    created: Array<{ licenceNumber: string; name: string; firstName: string; club: string }>;
-    updated: Array<{ licenceNumber: string; name: string; firstName: string; changes: string[] }>;
-    warnings: Array<{ licenceNumber: string; name: string; firstName: string; message: string }>;
-    skipped: Array<{ rider: string; reason: string }>;
-    clubsLinked?: Array<{ club: string; elicenceName: string }>;
-    clubsCreated?: Array<{ club: string; elicenceName: string }>;
-  };
+  /** Rapport CSV : une ligne par ligne du fichier, puis les clubs créés ou liés. */
+  report: string;
 };
 
 export const licencesApi = {

@@ -29,6 +29,7 @@ import { useExportLicencesPDF } from '@/hooks/useExportLicencesPDF';
 import { useDeleteLicence, useImportFsgt, useLicences } from '@/hooks/useLicences';
 import useUserStore from '@/store/UserStore';
 import type { LicenceType } from '@/types/licences.ts';
+import { downloadCsv } from '@/utils/download';
 
 export default function LicencesPage() {
   const navigate = useNavigate();
@@ -55,8 +56,20 @@ export default function LicencesPage() {
   const canImportUfolep = canImport('UFOLEP');
   const importMutation = useImportFsgt();
   const deleteMutation = useDeleteLicence();
-  const [importResult, setImportResult] = useState<ImportResult | null>(null);
-  const [importLabel, setImportLabel] = useState('Import FSGT');
+  // Dernier import terminé : son résultat et le nom du rapport CSV téléchargé.
+  const [importDone, setImportDone] = useState<{
+    label: string;
+    filename: string;
+    result: ImportResult;
+  } | null>(null);
+
+  // Le rapport est téléchargé d'office : il n'est pas conservé côté serveur.
+  const showImportResult = (label: string, slug: string, result: ImportResult) => {
+    const stamp = new Date().toISOString().slice(0, 16).replace(/[T:]/g, '-');
+    const filename = `${slug}-${stamp}.csv`;
+    downloadCsv(result.report, filename);
+    setImportDone({ label, filename, result });
+  };
   const [ufolepImportOpen, setUfolepImportOpen] = useState(false);
 
   const handleImportFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -64,8 +77,7 @@ export default function LicencesPage() {
     if (!file) {return;}
     try {
       const result = await importMutation.mutateAsync(file);
-      setImportLabel('Import FSGT');
-      setImportResult(result);
+      showImportResult('Import FSGT', 'import-fsgt', result);
     } catch {
       // error handled by mutation/error-handler
     }
@@ -239,14 +251,14 @@ export default function LicencesPage() {
         onClose={() => setUfolepImportOpen(false)}
         onResult={result => {
           setUfolepImportOpen(false);
-          setImportLabel('Import UFOLEP');
-          setImportResult(result);
+          showImportResult('Import UFOLEP', 'import-ufolep', result);
         }}
       />
       <ImportResultDialog
-        label={importLabel}
-        result={importResult}
-        onClose={() => setImportResult(null)}
+        label={importDone?.label ?? ''}
+        result={importDone?.result ?? null}
+        onDownload={() => importDone && downloadCsv(importDone.result.report, importDone.filename)}
+        onClose={() => setImportDone(null)}
       />
     </Layout>
   );
