@@ -107,36 +107,37 @@ const CATEA_FSGT: CategoryAge[] = [
   { label: 'NC', value: 'NC', gender: 'F' },
 ];
 
-// Catégories d'âge UFOLEP
+// Catégories d'âge UFOLEP : tranches et libellés de l'e-licence UFOLEP. Les
+// tranches jeunes (JMF) sont mixtes : le genre est porté par la licence, d'où
+// les mêmes valeurs déclarées pour H et F.
+const CATEA_UFOLEP_JEUNES: Omit<CategoryAge, 'gender'>[] = [
+  { label: 'Jeunes M/F 15/16 ans', value: 'JMF 15/16' },
+  { label: 'Jeunes M/F 13/14 ans', value: 'JMF 13/14' },
+  { label: 'Jeunes M/F 11/12 ans', value: 'JMF 11/12' },
+  { label: 'Jeunes M/F 9/10 ans', value: 'JMF 9/10' },
+  { label: 'Jeunes M/F 7/8 ans', value: 'JMF 7/8' },
+  { label: 'Jeunes M/F 5/6 ans', value: 'JMF 5/6' },
+  { label: 'NC', value: 'NC' },
+];
+
 const CATEA_UFOLEP: CategoryAge[] = [
   // Femmes
-  { label: 'Féminine ancien', value: 'FA', gender: 'F' },
-  { label: 'Féminine super vétéran', value: 'FSV', gender: 'F' },
-  { label: 'Féminine vétéran', value: 'FV', gender: 'F' },
-  { label: 'Féminine sénior', value: 'FS', gender: 'F' },
-  { label: 'Féminine espoir', value: 'FE', gender: 'F' },
-  { label: 'Féminine jeune', value: 'FJ', gender: 'F' },
-  { label: 'Féminine cadet', value: 'FC', gender: 'F' },
-  { label: 'Féminine minime', value: 'FM', gender: 'F' },
-  { label: 'Féminine benjamin', value: 'FB', gender: 'F' },
-  { label: 'Féminine pupille', value: 'FPU', gender: 'F' },
-  { label: 'Féminine poussin', value: 'FPO', gender: 'F' },
-  { label: 'Féminine moustic', value: 'FMO', gender: 'F' },
-  { label: 'NC', value: 'NC', gender: 'F' },
+  { label: 'Adulte féminine 65+', value: 'AF 65+', gender: 'F' },
+  { label: 'Adulte féminine 50/64', value: 'AF 50/64', gender: 'F' },
+  { label: 'Adulte féminine 40/49', value: 'AF 40/49', gender: 'F' },
+  { label: 'Adulte féminine 30/39', value: 'AF 30/39', gender: 'F' },
+  { label: 'Adulte féminine 20/29', value: 'AF 20/29', gender: 'F' },
+  { label: 'Adulte féminine 17/19', value: 'AF 17/19', gender: 'F' },
+  ...CATEA_UFOLEP_JEUNES.map(cat => ({ ...cat, gender: 'F' as const })),
   // Hommes
-  { label: 'Ancien', value: 'A', gender: 'H' },
-  { label: 'Super Vétéran', value: 'SV', gender: 'H' },
-  { label: 'Vétéran', value: 'V', gender: 'H' },
-  { label: 'Sénior', value: 'S', gender: 'H' },
-  { label: 'Espoir', value: 'E', gender: 'H' },
-  { label: 'Jeune', value: 'J', gender: 'H' },
-  { label: 'Cadet', value: 'C', gender: 'H' },
-  { label: 'Minime', value: 'M', gender: 'H' },
-  { label: 'Benjamin', value: 'B', gender: 'H' },
-  { label: 'Pupille', value: 'PU', gender: 'H' },
-  { label: 'Poussin', value: 'PO', gender: 'H' },
-  { label: 'Moustic', value: 'MO', gender: 'H' },
-  { label: 'NC', value: 'NC', gender: 'H' },
+  { label: 'Adulte masculin 65+', value: 'AM 65+', gender: 'H' },
+  { label: 'Adulte masculin 60/64', value: 'AM 60/64', gender: 'H' },
+  { label: 'Adulte masculin 50/59', value: 'AM 50/59', gender: 'H' },
+  { label: 'Adulte masculin 40/49', value: 'AM 40/49', gender: 'H' },
+  { label: 'Adulte masculin 30/39', value: 'AM 30/39', gender: 'H' },
+  { label: 'Adulte masculin 20/29', value: 'AM 20/29', gender: 'H' },
+  { label: 'Adulte masculin 17/19', value: 'AM 17/19', gender: 'H' },
+  ...CATEA_UFOLEP_JEUNES.map(cat => ({ ...cat, gender: 'H' as const })),
 ];
 
 // Catégories d'âge FFC : nomenclature U7…U23 / Senior / Master. Codes neutres

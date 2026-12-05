@@ -18,6 +18,8 @@ export interface UserProfile {
   phone?: string | null;
   organisation?: string | null;
   roles: string[];
+  /** Fédérations de rattachement. Liste vide = aucune restriction. */
+  federations?: string[];
 }
 
 export interface UpdateProfileRequest {

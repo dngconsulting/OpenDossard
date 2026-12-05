@@ -5,7 +5,8 @@ import { getRepositoryToken } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 
 import { ClubEntity } from '../clubs/entities/club.entity';
-import { Role } from '../common/enums';
+import { Federation, Role } from '../common/enums';
+import { UserEntity } from '../users/entities/user.entity';
 import { AuthorizationService } from './authorization.service';
 import { UserClubEntity } from './entities/user-club.entity';
 import { AuthenticatedUser } from './types/authenticated-user';
@@ -14,6 +15,7 @@ describe('AuthorizationService', () => {
   let service: AuthorizationService;
   let repo: jest.Mocked<Repository<UserClubEntity>>;
   let clubRepo: jest.Mocked<Repository<ClubEntity>>;
+  let userRepo: jest.Mocked<Repository<UserEntity>>;
 
   const ADMIN_USER: AuthenticatedUser = { id: 1, email: 'admin@x', roles: [Role.ADMIN] };
   const ORGA_USER: AuthenticatedUser = { id: 2, email: 'orga@x', roles: [Role.ORGANISATEUR] };
@@ -35,12 +37,48 @@ describe('AuthorizationService', () => {
             findOne: jest.fn().mockResolvedValue(null),
           },
         },
+        {
+          provide: getRepositoryToken(UserEntity),
+          useValue: {
+            findOne: jest.fn().mockResolvedValue(null),
+          },
+        },
       ],
     }).compile();
 
     service = module.get(AuthorizationService);
     repo = module.get(getRepositoryToken(UserClubEntity));
     clubRepo = module.get(getRepositoryToken(ClubEntity));
+    userRepo = module.get(getRepositoryToken(UserEntity));
+  });
+
+  describe('assertFederationAccess', () => {
+    const withFederations = (federations: Federation[]) =>
+      userRepo.findOne.mockResolvedValue({ id: 1, federations } as UserEntity);
+
+    it('passe quand le user n’a aucune fédération (aucune restriction)', async () => {
+      withFederations([]);
+      await expect(
+        service.assertFederationAccess(ADMIN_USER, Federation.UFOLEP),
+      ).resolves.toBeUndefined();
+    });
+
+    it('passe quand la fédération fait partie de celles du user', async () => {
+      withFederations([Federation.FSGT, Federation.UFOLEP]);
+      await expect(
+        service.assertFederationAccess(ADMIN_USER, Federation.UFOLEP),
+      ).resolves.toBeUndefined();
+    });
+
+    it('throw Forbidden, même pour un ADMIN, quand la fédération n’en fait pas partie', async () => {
+      withFederations([Federation.FSGT]);
+      await expect(service.assertFederationAccess(ADMIN_USER, Federation.UFOLEP)).rejects.toThrow(
+        "Vous n'êtes pas rattaché à la fédération UFOLEP",
+      );
+      await expect(
+        service.assertFederationAccess(ADMIN_USER, Federation.UFOLEP),
+      ).rejects.toBeInstanceOf(ForbiddenException);
+    });
   });
 
   describe('assertClubAccess', () => {

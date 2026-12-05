@@ -1,4 +1,4 @@
-import { computeCateaFromBirthYear, normalizeSaison, parseElicenceCsv } from './elicence-csv.utils';
+import { computeCateaFromBirthYear, normalizeSaison, parseElicenceCsv } from './fsgt-elicence.utils';
 
 /** Année de naissance donnant `age` ans sur la saison courante (même base que la fonction). */
 const birthYearForAge = (age: number): string => String(new Date().getFullYear() - age);

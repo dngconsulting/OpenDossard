@@ -1,0 +1,277 @@
+import { BadRequestException, Injectable } from '@nestjs/common';
+import { InjectRepository } from '@nestjs/typeorm';
+import { Repository, In } from 'typeorm';
+import { LicenceEntity } from './entities/licence.entity';
+import { ClubEntity } from '../clubs/entities/club.entity';
+import { ImportResultDto } from './dto';
+import {
+  computeCateaFromBirthYear,
+  extractBirthYear,
+  formatDepartement,
+  parseElicenceCsv,
+} from './fsgt-elicence.utils';
+import {
+  buildImportReportCsv,
+  IMPORT_RESULT,
+  ImportReportRow,
+  joinDetails,
+  summarizeImportReport,
+} from './import-report';
+import { Federation } from '../common/enums';
+
+type FsgtELicence = ReturnType<typeof parseElicenceCsv>[number];
+
+@Injectable()
+export class FsgtImportService {
+  constructor(
+    @InjectRepository(LicenceEntity)
+    private readonly licenceRepository: Repository<LicenceEntity>,
+    @InjectRepository(ClubEntity)
+    private readonly clubRepository: Repository<ClubEntity>,
+  ) {}
+
+  /**
+   * Importe les licences FSGT depuis un export CSV e-licence (Exalto)
+   */
+  async importFromCsv(fileContent: string, author?: string): Promise<ImportResultDto> {
+    let elicences: FsgtELicence[];
+    try {
+      elicences = parseElicenceCsv(fileContent);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      throw new BadRequestException(`Erreur de parsing CSV : ${message}`);
+    }
+
+    // Pre-load ALL clubs and build a Map by elicenceName
+    const allClubs = await this.clubRepository.find();
+    const clubByElicenceName = new Map<string, ClubEntity>();
+    for (const club of allClubs) {
+      if (club.elicenceName) {
+        clubByElicenceName.set(club.elicenceName, club);
+      }
+    }
+
+    // Pre-load existing licences by licence number (FSGT only)
+    const licenceNumbers = elicences
+      .map(elicence => elicence.licenceNumber)
+      .filter((num): num is string => !!num);
+    const uniqueNumbers = [...new Set(licenceNumbers)];
+
+    const licenceByNumber = new Map<string, LicenceEntity>();
+    if (uniqueNumbers.length > 0) {
+      // Batch fetch in chunks to avoid query parameter limits
+      const chunkSize = 500;
+      for (let i = 0; i < uniqueNumbers.length; i += chunkSize) {
+        const chunk = uniqueNumbers.slice(i, i + chunkSize);
+        const licences = await this.licenceRepository.find({
+          where: { licenceNumber: In(chunk), fede: Federation.FSGT },
+        });
+        for (const licence of licences) {
+          if (licence.licenceNumber) {
+            licenceByNumber.set(licence.licenceNumber, licence);
+          }
+        }
+      }
+    }
+
+    // Une ligne de rapport par ligne du fichier (la ligne 1 est l'en-tête).
+    const rows: ImportReportRow[] = [];
+    for (const [index, elicence] of elicences.entries()) {
+      const row: ImportReportRow = {
+        line: index + 2,
+        result: IMPORT_RESULT.unchanged,
+        licenceNumber: elicence.licenceNumber,
+        name: elicence.name,
+        firstName: elicence.firstName,
+        club: elicence.elicenceClubName,
+        warnings: [],
+      };
+      rows.push(row);
+
+      if (
+        !elicence.licenceNumber ||
+        !elicence.firstName ||
+        !elicence.name ||
+        !elicence.gender ||
+        !elicence.elicenceClubName ||
+        !elicence.saison
+      ) {
+        row.result = IMPORT_RESULT.skipped;
+        row.detail =
+          'Champs obligatoires manquants (numéro, prénom, nom, genre, club elicence ou saison)';
+        continue;
+      }
+
+      // 1. Search by licence number from pre-loaded Map
+      let existing = licenceByNumber.get(elicence.licenceNumber) || null;
+
+      // 2. Fallback: search by birthYear + name + firstName (rare case, still requires DB query)
+      if (!existing && elicence.birthDay) {
+        const birthYear = extractBirthYear(elicence.birthDay);
+        existing = await this.licenceRepository
+          .createQueryBuilder('l')
+          .where(
+            "REPLACE(LOWER(unaccent(l.firstName)), '-', ' ') = LOWER(:firstName) AND l.name = :name AND l.birthYear = :birthYear AND l.fede = 'FSGT'",
+            {
+              firstName: elicence.firstName
+                .normalize('NFD')
+                .replace(/[\u0300-\u036f]/g, '')
+                .replace(/-/g, ' ')
+                .toLowerCase(),
+              name: elicence.name,
+              birthYear,
+            },
+          )
+          .getOne();
+      }
+
+      if (existing) {
+        await this.updateExistingLicence(existing, elicence, row, author, clubByElicenceName);
+      } else {
+        await this.createNewLicence(elicence, row, author, clubByElicenceName);
+      }
+    }
+
+    return {
+      summary: summarizeImportReport(rows),
+      report: buildImportReportCsv(rows),
+    };
+  }
+
+  private async updateExistingLicence(
+    existing: LicenceEntity,
+    elicence: FsgtELicence,
+    row: ImportReportRow,
+    author: string | undefined,
+    clubByElicenceName: Map<string, ClubEntity>,
+  ): Promise<void> {
+    const changes: string[] = [];
+
+    // Club
+    if (elicence.elicenceClubName) {
+      const club = clubByElicenceName.get(elicence.elicenceClubName) ?? null;
+      if (club && club.longName && existing.club !== club.longName) {
+        changes.push(`club: ${existing.club ?? '∅'} → ${club.longName}`);
+        existing.club = club.longName;
+      }
+    }
+    // Licence number
+    if (elicence.licenceNumber && existing.licenceNumber !== elicence.licenceNumber) {
+      changes.push(`n°: ${existing.licenceNumber ?? '∅'} → ${elicence.licenceNumber}`);
+      existing.licenceNumber = elicence.licenceNumber;
+    }
+    // FirstName
+    if (elicence.firstName && existing.firstName?.trim() !== elicence.firstName) {
+      changes.push(`prénom: ${existing.firstName} → ${elicence.firstName}`);
+      existing.firstName = elicence.firstName;
+    }
+    // Name
+    if (elicence.name && existing.name?.trim() !== elicence.name) {
+      changes.push(`nom: ${existing.name} → ${elicence.name}`);
+      existing.name = elicence.name;
+    }
+    // Saison
+    if (elicence.saison && existing.saison?.trim() !== elicence.saison) {
+      changes.push(`saison: ${existing.saison ?? '∅'} → ${elicence.saison}`);
+      existing.saison = elicence.saison;
+    }
+    // Catev Route — warn if conflict, set if empty
+    if (elicence.catev) {
+      if (!existing.catev) {
+        changes.push(`catev: ∅ → ${elicence.catev}`);
+        existing.catev = elicence.catev;
+      } else if (existing.catev !== elicence.catev) {
+        row.warnings.push(`Catégorie Route OD "${existing.catev}" ≠ elicence "${elicence.catev}"`);
+      }
+    }
+    // Catev CX
+    if (elicence.catevCX) {
+      if (!existing.catevCX) {
+        changes.push(`catevCX: ∅ → ${elicence.catevCX}`);
+        existing.catevCX = elicence.catevCX;
+      } else if (existing.catevCX !== elicence.catevCX) {
+        row.warnings.push(`Catégorie CX OD "${existing.catevCX}" ≠ elicence "${elicence.catevCX}"`);
+      }
+    }
+    // Catea (from birthYear + gender)
+    if (elicence.birthDay && elicence.gender) {
+      const birthYear = extractBirthYear(elicence.birthDay);
+      const catea = computeCateaFromBirthYear(birthYear, elicence.gender);
+      if (catea && catea !== existing.catea) {
+        changes.push(`catéA: ${existing.catea ?? '∅'} → ${catea}`);
+        existing.catea = catea;
+      }
+    }
+    // BirthYear
+    if (elicence.birthDay) {
+      const birthYear = extractBirthYear(elicence.birthDay);
+      if (birthYear !== existing.birthYear) {
+        changes.push(`année naiss.: ${existing.birthYear ?? '∅'} → ${birthYear}`);
+        existing.birthYear = birthYear;
+      }
+    }
+    // Dept
+    if (elicence.dept) {
+      const formatted = formatDepartement(elicence.dept);
+      if (formatted !== existing.dept) {
+        changes.push(`dept: ${existing.dept ?? '∅'} → ${formatted}`);
+        existing.dept = formatted;
+      }
+    }
+
+    // Le rapport porte l'identité et le club de la licence telle qu'enregistrée.
+    row.licenceNumber = existing.licenceNumber;
+    row.name = existing.name;
+    row.firstName = existing.firstName;
+    row.club = existing.club;
+
+    if (changes.length === 0) return;
+    existing.lastChanged = new Date();
+    existing.author = author ? `${author}/ImportCSV` : 'ImportCSV';
+    await this.licenceRepository.save(existing);
+    row.result = IMPORT_RESULT.updated;
+    row.detail = joinDetails(changes);
+  }
+
+  private async createNewLicence(
+    elicence: FsgtELicence,
+    row: ImportReportRow,
+    author: string | undefined,
+    clubByElicenceName: Map<string, ClubEntity>,
+  ): Promise<void> {
+    const club =
+      (elicence.elicenceClubName && clubByElicenceName.get(elicence.elicenceClubName)) || null;
+    if (!club) {
+      row.result = IMPORT_RESULT.skipped;
+      row.detail = `Club "${elicence.elicenceClubName}" introuvable`;
+      return;
+    }
+
+    const birthYear = elicence.birthDay ? extractBirthYear(elicence.birthDay) : undefined;
+    const catea =
+      birthYear && elicence.gender
+        ? computeCateaFromBirthYear(birthYear, elicence.gender) || 'NC'
+        : 'NC';
+
+    const newLicence = this.licenceRepository.create({
+      licenceNumber: elicence.licenceNumber,
+      firstName: elicence.firstName,
+      name: elicence.name,
+      gender: elicence.gender,
+      club: club.longName,
+      dept: elicence.dept ? formatDepartement(elicence.dept) : undefined,
+      birthYear,
+      catea,
+      catev: elicence.catev || undefined,
+      catevCX: elicence.catevCX || undefined,
+      fede: Federation.FSGT,
+      saison: elicence.saison,
+      lastChanged: new Date(),
+      author: author ? `${author}/ImportCSV` : 'ImportCSV',
+    });
+
+    await this.licenceRepository.save(newLicence);
+    row.result = IMPORT_RESULT.created;
+    row.club = newLicence.club;
+  }
+}

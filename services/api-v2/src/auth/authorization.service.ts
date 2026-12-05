@@ -3,7 +3,8 @@ import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 
 import { ClubEntity } from '../clubs/entities/club.entity';
-import { Role } from '../common/enums';
+import { Federation, Role } from '../common/enums';
+import { UserEntity } from '../users/entities/user.entity';
 import { UserClubEntity } from './entities/user-club.entity';
 import { AuthenticatedUser } from './types/authenticated-user';
 
@@ -27,6 +28,8 @@ export class AuthorizationService {
     private readonly userClubRepo: Repository<UserClubEntity>,
     @InjectRepository(ClubEntity)
     private readonly clubRepo: Repository<ClubEntity>,
+    @InjectRepository(UserEntity)
+    private readonly userRepo: Repository<UserEntity>,
   ) {}
 
   /**
@@ -56,6 +59,27 @@ export class AuthorizationService {
       const clubLabel = club ? `« ${club.longName} »` : `#${clubId}`;
       throw new ForbiddenException(
         `Vous n'avez pas les droits sur le club ${clubLabel}. Demandez à un administrateur de vous y rattacher.`,
+      );
+    }
+  }
+
+  /**
+   * Lance `ForbiddenException` si `user` est rattaché à des fédérations dont
+   * `fede` ne fait pas partie. Une liste de fédérations vide = aucune
+   * restriction (c'est aussi le cas des super admins, qui n'en portent pas).
+   *
+   * Les fédérations ne sont pas dans le JWT : elles sont lues en base, pour
+   * qu'un changement s'applique sans attendre le renouvellement du token.
+   */
+  async assertFederationAccess(user: AuthenticatedUser, fede: Federation): Promise<void> {
+    const found = await this.userRepo.findOne({
+      where: { id: user.id },
+      select: { id: true, federations: true },
+    });
+    const federations = found?.federations ?? [];
+    if (federations.length > 0 && !federations.includes(fede)) {
+      throw new ForbiddenException(
+        `Vous n'êtes pas rattaché à la fédération ${fede}. Demandez à un super administrateur de vous y rattacher.`,
       );
     }
   }

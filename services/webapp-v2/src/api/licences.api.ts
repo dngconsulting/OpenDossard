@@ -22,19 +22,20 @@ export type CreateLicenceDto = {
 export type UpdateLicenceDto = Partial<CreateLicenceDto>;
 
 export type ImportResult = {
+  /** Import UFOLEP uniquement : saison en cours à la date du fichier. */
+  saison?: string;
   summary: {
+    /** Nombre de lignes du fichier importé. */
     total: number;
     created: number;
     updated: number;
     unchanged: number;
     skipped: number;
+    clubsLinked: number;
+    clubsCreated: number;
   };
-  details: {
-    created: Array<{ licenceNumber: string; name: string; firstName: string; club: string }>;
-    updated: Array<{ licenceNumber: string; name: string; firstName: string; changes: string[] }>;
-    warnings: Array<{ licenceNumber: string; name: string; firstName: string; message: string }>;
-    skipped: Array<{ rider: string; reason: string }>;
-  };
+  /** Rapport CSV : une ligne par ligne du fichier, puis les clubs créés ou liés. */
+  report: string;
 };
 
 export const licencesApi = {
@@ -60,10 +61,19 @@ export const licencesApi = {
       method: 'DELETE',
     }),
 
-  importElicence: (file: File): Promise<ImportResult> => {
+  importFsgt: (file: File): Promise<ImportResult> => {
     const formData = new FormData();
     formData.append('file', file);
-    return apiClient<ImportResult>('/licences/import', {
+    return apiClient<ImportResult>('/licences/import-fsgt', {
+      method: 'POST',
+      body: formData,
+    });
+  },
+
+  importUfolep: (file: File): Promise<ImportResult> => {
+    const formData = new FormData();
+    formData.append('file', file);
+    return apiClient<ImportResult>('/licences/import-ufolep', {
       method: 'POST',
       body: formData,
     });
