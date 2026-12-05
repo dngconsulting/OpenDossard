@@ -155,7 +155,7 @@ describe('readUfolepRows', () => {
       expect(message).toContain(`ligne 3 : ${expected}`);
     });
 
-    it('accepte une catégorie d’âge hors matrice mais bien formée', () => {
+    it('accepte une catégorie d’âge sans correspondance mais bien formée', () => {
       const content = csv(line({ categorie_age: 'Adulte masculin 60/69 ans' }));
       expect(readUfolepRows(Buffer.from(content))).toHaveLength(1);
     });

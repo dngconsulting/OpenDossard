@@ -12,6 +12,7 @@ import {
 } from './fsgt-elicence.utils';
 import {
   buildImportReportCsv,
+  describeChange,
   IMPORT_RESULT,
   ImportReportRow,
   joinDetails,
@@ -151,46 +152,50 @@ export class FsgtImportService {
     if (elicence.elicenceClubName) {
       const club = clubByElicenceName.get(elicence.elicenceClubName) ?? null;
       if (club && club.longName && existing.club !== club.longName) {
-        changes.push(`club: ${existing.club ?? '∅'} → ${club.longName}`);
+        changes.push(describeChange('club', existing.club, club.longName));
         existing.club = club.longName;
       }
     }
     // Licence number
     if (elicence.licenceNumber && existing.licenceNumber !== elicence.licenceNumber) {
-      changes.push(`n°: ${existing.licenceNumber ?? '∅'} → ${elicence.licenceNumber}`);
+      changes.push(describeChange('licenceNumber', existing.licenceNumber, elicence.licenceNumber));
       existing.licenceNumber = elicence.licenceNumber;
     }
     // FirstName
     if (elicence.firstName && existing.firstName?.trim() !== elicence.firstName) {
-      changes.push(`prénom: ${existing.firstName} → ${elicence.firstName}`);
+      changes.push(describeChange('firstName', existing.firstName, elicence.firstName));
       existing.firstName = elicence.firstName;
     }
     // Name
     if (elicence.name && existing.name?.trim() !== elicence.name) {
-      changes.push(`nom: ${existing.name} → ${elicence.name}`);
+      changes.push(describeChange('name', existing.name, elicence.name));
       existing.name = elicence.name;
     }
     // Saison
     if (elicence.saison && existing.saison?.trim() !== elicence.saison) {
-      changes.push(`saison: ${existing.saison ?? '∅'} → ${elicence.saison}`);
+      changes.push(describeChange('saison', existing.saison, elicence.saison));
       existing.saison = elicence.saison;
     }
     // Catev Route — warn if conflict, set if empty
     if (elicence.catev) {
       if (!existing.catev) {
-        changes.push(`catev: ∅ → ${elicence.catev}`);
+        changes.push(describeChange('catev', existing.catev, elicence.catev));
         existing.catev = elicence.catev;
       } else if (existing.catev !== elicence.catev) {
-        row.warnings.push(`Catégorie Route OD "${existing.catev}" ≠ elicence "${elicence.catev}"`);
+        row.warnings.push(
+          `Catégorie route OD « ${existing.catev} » ≠ e-licence « ${elicence.catev} »`,
+        );
       }
     }
     // Catev CX
     if (elicence.catevCX) {
       if (!existing.catevCX) {
-        changes.push(`catevCX: ∅ → ${elicence.catevCX}`);
+        changes.push(describeChange('catevCX', existing.catevCX, elicence.catevCX));
         existing.catevCX = elicence.catevCX;
       } else if (existing.catevCX !== elicence.catevCX) {
-        row.warnings.push(`Catégorie CX OD "${existing.catevCX}" ≠ elicence "${elicence.catevCX}"`);
+        row.warnings.push(
+          `Catégorie cyclocross OD « ${existing.catevCX} » ≠ e-licence « ${elicence.catevCX} »`,
+        );
       }
     }
     // Catea (from birthYear + gender)
@@ -198,7 +203,7 @@ export class FsgtImportService {
       const birthYear = extractBirthYear(elicence.birthDay);
       const catea = computeCateaFromBirthYear(birthYear, elicence.gender);
       if (catea && catea !== existing.catea) {
-        changes.push(`catéA: ${existing.catea ?? '∅'} → ${catea}`);
+        changes.push(describeChange('catea', existing.catea, catea));
         existing.catea = catea;
       }
     }
@@ -206,7 +211,7 @@ export class FsgtImportService {
     if (elicence.birthDay) {
       const birthYear = extractBirthYear(elicence.birthDay);
       if (birthYear !== existing.birthYear) {
-        changes.push(`année naiss.: ${existing.birthYear ?? '∅'} → ${birthYear}`);
+        changes.push(describeChange('birthYear', existing.birthYear, birthYear));
         existing.birthYear = birthYear;
       }
     }
@@ -214,7 +219,7 @@ export class FsgtImportService {
     if (elicence.dept) {
       const formatted = formatDepartement(elicence.dept);
       if (formatted !== existing.dept) {
-        changes.push(`dept: ${existing.dept ?? '∅'} → ${formatted}`);
+        changes.push(describeChange('dept', existing.dept, formatted));
         existing.dept = formatted;
       }
     }

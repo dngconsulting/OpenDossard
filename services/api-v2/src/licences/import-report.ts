@@ -64,6 +64,33 @@ function cell(value: string | number | null | undefined): string {
   return `"${text.replace(/"/g, '""')}"`;
 }
 
+/** Libellés des champs d'une licence dans la colonne `detail`. */
+export const FIELD_LABEL = {
+  licenceNumber: 'Numéro',
+  name: 'Nom',
+  firstName: 'Prénom',
+  gender: 'Genre',
+  birthYear: 'Année de naissance',
+  saison: 'Saison',
+  club: 'Club',
+  dept: 'Département',
+  catea: "Catégorie d'âge",
+  catev: 'Catégorie route',
+  catevCX: 'Catégorie cyclocross',
+} as const;
+
+/**
+ * Un changement en clair : `Catégorie route : vide → 1`. Une ancienne valeur
+ * absente s'écrit « vide ».
+ */
+export function describeChange(
+  field: keyof typeof FIELD_LABEL,
+  before: string | null | undefined,
+  after: string,
+): string {
+  return `${FIELD_LABEL[field]} : ${before?.trim() || 'vide'} → ${after}`;
+}
+
 export function joinDetails(items: string[]): string {
   return items.join(LIST_SEPARATOR);
 }

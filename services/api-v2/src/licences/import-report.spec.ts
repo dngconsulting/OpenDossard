@@ -1,5 +1,6 @@
 import {
   buildImportReportCsv,
+  describeChange,
   IMPORT_RESULT,
   ImportReportRow,
   summarizeImportReport,
@@ -23,7 +24,7 @@ describe('import-report', () => {
       row({
         line: 3,
         result: IMPORT_RESULT.updated,
-        detail: 'saison: 2026 → 2027 | club: A → B',
+        detail: 'Saison : 2026 → 2027 | Club : A → B',
         warnings: ['Genre OD « H » ≠ e-licence « F »', 'Doublon possible'],
       }),
     ]);
@@ -31,7 +32,7 @@ describe('import-report', () => {
     expect(csv.split('\r\n')).toEqual([
       '"ligne";"resultat";"numero_licence";"nom";"prenom";"club";"detail";"avertissements"',
       '"2";"créée";"031_12345678";"DUPONT";"JEAN";"VELO CLUB";"";""',
-      '"3";"mise à jour";"031_12345678";"DUPONT";"JEAN";"VELO CLUB";"saison: 2026 → 2027 | club: A → B";"Genre OD « H » ≠ e-licence « F » | Doublon possible"',
+      '"3";"mise à jour";"031_12345678";"DUPONT";"JEAN";"VELO CLUB";"Saison : 2026 → 2027 | Club : A → B";"Genre OD « H » ≠ e-licence « F » | Doublon possible"',
       '',
     ]);
   });
@@ -84,5 +85,16 @@ describe('import-report', () => {
       clubsLinked: 1,
       clubsCreated: 1,
     });
+  });
+
+  it('décrit un changement en clair, « vide » pour une valeur absente', () => {
+    expect(describeChange('catev', null, '1')).toBe('Catégorie route : vide → 1');
+    expect(describeChange('catevCX', '', '4A')).toBe('Catégorie cyclocross : vide → 4A');
+    expect(describeChange('catea', 'AM 30/39', 'AM 40/49')).toBe(
+      "Catégorie d'âge : AM 30/39 → AM 40/49",
+    );
+    expect(describeChange('licenceNumber', '03100000001', '031_00000001')).toBe(
+      'Numéro : 03100000001 → 031_00000001',
+    );
   });
 });

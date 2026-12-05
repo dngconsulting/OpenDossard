@@ -8,6 +8,8 @@ import { readUfolepRows, UfolepFileError } from './ufolep-file.reader';
 import { ImportResultDto } from './dto';
 import {
   buildImportReportCsv,
+  describeChange,
+  FIELD_LABEL,
   IMPORT_RESULT,
   ImportReportRow,
   joinDetails,
@@ -27,6 +29,12 @@ import {
 } from './ufolep-elicence.utils';
 
 const SAVE_CHUNK = 500;
+
+/** Champs d'une licence que l'import peut modifier (tous des chaînes). */
+type ChangedField = Exclude<keyof typeof FIELD_LABEL, 'name' | 'firstName'>;
+
+/** Avertissement quand le libellé de catégorie d'âge du fichier n'a pas de code OD. */
+const NO_CATEA_MATCH = "Aucune correspondance de catégorie d'âge : NC";
 
 const identityKey = (name: string, firstName: string, dept: string | undefined): string =>
   `${comparisonKey(name)}|${comparisonKey(firstName)}|${(dept ?? '').replace(/^0+/, '')}`;
@@ -281,14 +289,9 @@ export class UfolepImportService {
     context: Context,
   ): void {
     const changes: string[] = [];
-    const set = <K extends keyof LicenceEntity>(
-      field: K,
-      label: string,
-      value: LicenceEntity[K] | undefined,
-    ) => {
-      if (value === undefined || value === null || value === '') return;
-      if ((existing[field] ?? '') === value) return;
-      changes.push(`${label}: ${String(existing[field] ?? '') || '∅'} → ${String(value)}`);
+    const set = (field: ChangedField, value: string | undefined) => {
+      if (!value || (existing[field] ?? '') === value) return;
+      changes.push(describeChange(field, existing[field], value));
       existing[field] = value;
     };
 
@@ -308,32 +311,31 @@ export class UfolepImportService {
       }
     }
 
-    set('licenceNumber', 'n°', elicence.licenceNumber);
-    if (!existing.gender) set('gender', 'genre', elicence.gender);
+    set('licenceNumber', elicence.licenceNumber);
+    if (!existing.gender) set('gender', elicence.gender);
     else if (elicence.gender && existing.gender !== elicence.gender) {
       row.warnings.push(`Genre OD « ${existing.gender} » ≠ e-licence « ${elicence.gender} »`);
     }
-    if (!existing.birthYear) set('birthYear', 'année naiss.', elicence.birthYear);
+    if (!existing.birthYear) set('birthYear', elicence.birthYear);
 
     // Le statut dicte la saison, sans autre condition.
-    set('saison', 'saison', ufolepLicenceSeason(elicence.etat, context.fileSeason));
-    set('club', 'club', club.longName);
-    set('dept', 'dept', elicence.dept);
+    set('saison', ufolepLicenceSeason(elicence.etat, context.fileSeason));
+    set('club', club.longName);
+    set('dept', elicence.dept);
     if (elicence.catea) {
-      set('catea', 'catéA', elicence.catea);
+      set('catea', elicence.catea);
     } else if (!UFOLEP_CATEA_CODES.has(existing.catea)) {
-      set('catea', 'catéA', 'NC');
-      row.warnings.push(`Catégorie d'âge « ${elicence.cateaLabel} » hors matrice : NC`);
+      set('catea', 'NC');
+      row.warnings.push(NO_CATEA_MATCH);
     }
 
     // Catégorie de valeur : jamais écrasée sur une licence existante.
     const catevField = elicence.elicenceType === 'CX' ? 'catevCX' : 'catev';
-    const catevLabel = elicence.elicenceType === 'CX' ? 'CX' : 'Route';
     if (elicence.catev) {
-      if (!existing[catevField]) set(catevField, catevField, elicence.catev);
+      if (!existing[catevField]) set(catevField, elicence.catev);
       else if (existing[catevField] !== elicence.catev) {
         row.warnings.push(
-          `Catégorie ${catevLabel} OD « ${existing[catevField]} » ≠ e-licence « ${elicence.catev} »`,
+          `${FIELD_LABEL[catevField]} OD « ${existing[catevField]} » ≠ e-licence « ${elicence.catev} »`,
         );
       }
     }
@@ -375,7 +377,7 @@ export class UfolepImportService {
     licence.author = context.stamp;
 
     if (!elicence.catea) {
-      row.warnings.push(`Catégorie d'âge « ${elicence.cateaLabel} » hors matrice : NC`);
+      row.warnings.push(NO_CATEA_MATCH);
     }
     const key = identityKey(elicence.name, elicence.firstName, elicence.dept);
     const homonym = context.homonymsByIdentity.get(key);

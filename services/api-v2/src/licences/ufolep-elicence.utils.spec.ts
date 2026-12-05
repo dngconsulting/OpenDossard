@@ -113,7 +113,7 @@ describe('ufolep-elicence.utils', () => {
       expect(elicence.catev).toBe('M');
     });
 
-    it('laisse la catégorie d’âge vide pour un libellé hors matrice', () => {
+    it('laisse la catégorie d’âge vide pour un libellé sans correspondance', () => {
       const elicence = parseUfolepELicence(row({ categorie_age: 'Adulte masculin 60/69 ans' }));
       expect(elicence.catea).toBeUndefined();
       expect(elicence.cateaLabel).toBe('Adulte masculin 60/69 ans');

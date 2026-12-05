@@ -270,7 +270,7 @@ describe('Import e-licence UFOLEP (e2e)', () => {
     // Rapport : une ligne par licence du fichier, puis les clubs.
     expect(body.report.trim().split('\r\n')).toEqual([
       '"ligne";"resultat";"numero_licence";"nom";"prenom";"club";"detail";"avertissements"',
-      '"2";"mise à jour";"031_00000001";"DURAND";"PAUL";"VELO-CLUB DE TEST";"n°: 03100000001 → 031_00000001 | saison: 2026 → 2027 | catéA: AM 30/39 → AM 40/49";"Catégorie CX OD « 3 » ≠ e-licence « 2 »"',
+      '"2";"mise à jour";"031_00000001";"DURAND";"PAUL";"VELO-CLUB DE TEST";"Numéro : 03100000001 → 031_00000001 | Saison : 2026 → 2027 | Catégorie d\'âge : AM 30/39 → AM 40/49";"Catégorie cyclocross OD « 3 » ≠ e-licence « 2 »"',
       '"";"club lié";"";"";"";"VELO-CLUB DE TEST";"031555001 - VELO CLUB DE TEST";""',
     ]);
 
@@ -301,6 +301,21 @@ describe('Import e-licence UFOLEP (e2e)', () => {
 
     const [licence] = await licences();
     expect(licence).toMatchObject({ saison: '2026', catea: 'AM 30/39', catev: '2', catevCX: '2' });
+  });
+
+  it('met NC et avertit quand la catégorie d’âge du fichier n’a pas de correspondance', async () => {
+    const res = await importFile([
+      elicence({
+        code_adherent: '031_00000001',
+        'Nom prenom': 'DURAND Paul',
+        categorie_age: 'Adulte masculin 70 ans et plus',
+      }),
+    ]).expect(201);
+
+    expect((await licences())[0].catea).toBe('NC');
+    expect((res.body as ImportResultDto).report).toContain(
+      '"Aucune correspondance de catégorie d\'âge : NC"',
+    );
   });
 
   it('retrouve une licence normalisée avec l’ancienne saisie du numéro', async () => {

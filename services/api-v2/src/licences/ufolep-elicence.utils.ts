@@ -23,7 +23,7 @@ export type UfolepELicence = {
   etat: string;
   /** Catégorie de valeur OD, `undefined` si non reprise. */
   catev: string | undefined;
-  /** Code de catégorie d'âge OD, `undefined` si le libellé est hors matrice. */
+  /** Code de catégorie d'âge OD, `undefined` si le libellé n'a pas de correspondance. */
   catea: string | undefined;
   cateaLabel: string;
 };
