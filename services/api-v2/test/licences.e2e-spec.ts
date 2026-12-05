@@ -368,6 +368,37 @@ describe('Licences (e2e)', () => {
     });
   });
 
+  describe('année de naissance facultative pour l’UFOLEP', () => {
+    const payload = (fede: string) => ({
+      name: 'DURAND',
+      firstName: 'Paul',
+      gender: 'H',
+      dept: '31',
+      fede,
+      club: 'VELO CLUB',
+      catea: 'NC',
+      saison: '2027',
+      licenceNumber: '031_00000001',
+    });
+
+    it('crée une licence UFOLEP sans année de naissance', async () => {
+      const res = await request(getApp().getHttpServer())
+        .post(API)
+        .set('Authorization', `Bearer ${adminToken}`)
+        .send(payload('UFOLEP'))
+        .expect(201);
+      expect((res.body as LicenceEntity).birthYear).toBeNull();
+    });
+
+    it('refuse une licence FSGT sans année de naissance', async () => {
+      await request(getApp().getHttpServer())
+        .post(API)
+        .set('Authorization', `Bearer ${adminToken}`)
+        .send(payload('FSGT'))
+        .expect(400);
+    });
+  });
+
   describe('PATCH /licences/:id', () => {
     it('should update a licence', async () => {
       const [licence] = await getSeedHelper().seedLicences();

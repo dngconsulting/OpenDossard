@@ -8,7 +8,8 @@ export type CreateLicenceDto = {
   firstName: string;
   licenceNumber?: string;
   gender: string;
-  birthYear: string;
+  /** Facultative pour une licence UFOLEP. */
+  birthYear?: string;
   dept: string;
   fede: string;
   club?: string;

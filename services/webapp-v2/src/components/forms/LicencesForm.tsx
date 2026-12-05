@@ -21,6 +21,7 @@ import {
 import { Form } from '@/components/ui/form.tsx';
 import { Textarea } from '@/components/ui/textarea.tsx';
 import {
+  FedeEnum,
   FEDERATION_OPTIONS,
   FIELD_HELPER_TEXTS,
   getCateaOptions,
@@ -64,24 +65,32 @@ const formSchema = z.object({
   club: z.string().optional(),
   gender: z.enum(['H', 'F'], { message: 'Le genre est requis' }),
   dept: z.string().optional(),
-  birthYear: z
-    .string()
-    .min(4, "L'année de naissance est requise")
-    .refine(
-      val => {
-        const year = parseInt(val, 10);
-        const age = currentYear - year;
-        // 3 ans = plus jeune catégorie (Puceron).
-        return age >= 3 && age <= 130;
-      },
-      { message: `L'année doit être entre ${currentYear - 130} et ${currentYear - 3}` }
-    ),
+  birthYear: z.string(),
   catea: z.string().optional(),
   catev: z.string().optional(),
   catevCX: z.string().optional(),
   fede: z.string().optional(),
   saison: z.string().optional(),
   comment: z.string().optional(),
+}).superRefine((data, ctx) => {
+  // L'e-licence UFOLEP ne fournit pas l'année de naissance : elle est
+  // facultative pour cette fédération, obligatoire pour les autres.
+  if (!data.birthYear && data.fede === FedeEnum.UFOLEP) {
+    return;
+  }
+  if (data.birthYear.length < 4) {
+    ctx.addIssue({ code: 'custom', path: ['birthYear'], message: "L'année de naissance est requise" });
+    return;
+  }
+  const age = currentYear - parseInt(data.birthYear, 10);
+  // 3 ans = plus jeune catégorie (Puceron).
+  if (!(age >= 3 && age <= 130)) {
+    ctx.addIssue({
+      code: 'custom',
+      path: ['birthYear'],
+      message: `L'année doit être entre ${currentYear - 130} et ${currentYear - 3}`,
+    });
+  }
 });
 
 type FormValues = z.infer<typeof formSchema>;
@@ -208,6 +217,11 @@ export const LicencesForm = ({ updatingLicence, onSuccess, onFormValuesChange, f
 
   // Auto-calcul de la catégorie d'âge
   useEffect(() => {
+    // UFOLEP : la catégorie d'âge est celle de la fédération. On ne la calcule
+    // que si elle est vide (nouvelle licence), jamais par-dessus.
+    if (fede === FedeEnum.UFOLEP && licenceForm.getValues('catea')) {
+      return;
+    }
     if (gender && birthYear && birthYear.length === 4 && saison) {
       const newCatea = computeAgeCategory(gender, parseInt(birthYear, 10), saison, fede);
       licenceForm.setValue('catea', newCatea);
@@ -275,7 +289,7 @@ export const LicencesForm = ({ updatingLicence, onSuccess, onFormValuesChange, f
       firstName: data.firstName,
       licenceNumber: data.licenceNumber || undefined,
       gender: data.gender,
-      birthYear: data.birthYear,
+      birthYear: data.birthYear || undefined,
       dept: data.dept,
       fede: data.fede,
       club: data.club || undefined,
@@ -420,7 +434,7 @@ export const LicencesForm = ({ updatingLicence, onSuccess, onFormValuesChange, f
                 form={licenceForm}
                 label="Année de naissance"
                 description={FIELD_HELPER_TEXTS.birthYear}
-                required
+                required={fede !== FedeEnum.UFOLEP}
               />
             </div>
           </CardContent>
@@ -436,7 +450,7 @@ export const LicencesForm = ({ updatingLicence, onSuccess, onFormValuesChange, f
               </CardTitle>
             </CardHeader>
             <CardContent>
-              {!gender || !birthYear ? (
+              {!gender || (!birthYear && fede !== FedeEnum.UFOLEP) ? (
                 <div className="flex items-center gap-2 text-sm text-muted-foreground py-2">
                   <Info className="h-4 w-4" />
                   {FIELD_HELPER_TEXTS.catea}

@@ -1,5 +1,5 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
-import { IsString, IsEnum, IsOptional, Length } from 'class-validator';
+import { IsString, IsEnum, IsOptional, Length, ValidateIf } from 'class-validator';
 import { Federation } from '../../common/enums';
 
 export class CreateLicenceDto {
@@ -20,9 +20,14 @@ export class CreateLicenceDto {
   @IsEnum(['H', 'F'])
   gender: string;
 
-  @ApiProperty({ example: '1985' })
+  // Facultative pour l'UFOLEP : l'e-licence de la fédération ne la fournit pas.
+  @ApiPropertyOptional({
+    example: '1985',
+    description: "Obligatoire, sauf pour une licence UFOLEP (non fournie par l'e-licence).",
+  })
+  @ValidateIf((dto: CreateLicenceDto) => dto.fede !== Federation.UFOLEP || !!dto.birthYear)
   @IsString()
-  birthYear: string;
+  birthYear?: string;
 
   @ApiProperty({ example: '31', maxLength: 3 })
   @IsString()
