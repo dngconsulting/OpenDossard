@@ -30,8 +30,11 @@ import {
 
 const SAVE_CHUNK = 500;
 
+/** Fin du champ `author` d'une licence ou d'un club écrit par cet import. */
+const IMPORT_STAMP = 'ImportUFOLEP';
+
 /** Champs d'une licence que l'import peut modifier (tous des chaînes). */
-type ChangedField = Exclude<keyof typeof FIELD_LABEL, 'name' | 'firstName'>;
+type ChangedField = keyof typeof FIELD_LABEL;
 
 /** Avertissement quand le libellé de catégorie d'âge du fichier n'a pas de code OD. */
 const NO_CATEA_MATCH = "Aucune correspondance de catégorie d'âge : NC";
@@ -52,12 +55,13 @@ type Context = {
   clubsByElicenceName: Map<string, ClubEntity>;
   unlinkedClubsByName: Map<string, ClubEntity>;
   licencesByNumber: Map<string, LicenceEntity>;
+  /**
+   * Licences par nom + prénom + département. Le numéro est la seule clé de
+   * rapprochement : cet index ne sert qu'à signaler les doublons possibles.
+   */
   licencesByIdentity: Map<string, LicenceEntity[]>;
-  /** Licences à numéro e-licence, par identité : sert à signaler les doublons possibles. */
-  homonymsByIdentity: Map<string, LicenceEntity>;
   /** Numéros portés par plusieurs licences de la base. */
   duplicateNumbers: Set<string>;
-  fileNumbers: Set<string>;
   clubsToSave: Set<ClubEntity>;
   licencesToSave: LicenceEntity[];
 };
@@ -71,14 +75,16 @@ export class UfolepImportService {
    *
    * - Clubs : retrouvés par `elicence_name`, sinon par nom + département (le
    *   club est alors lié), sinon créés.
-   * - Licences : retrouvées par numéro (à la normalisation près), sinon par
-   *   nom + prénom + département si le rapprochement est unique.
+   * - Licences : retrouvées par leur numéro uniquement (à la normalisation
+   *   près). Une licence existante prend toujours les valeurs du fichier quand
+   *   elles diffèrent. Un même nom + prénom + département sous un autre numéro
+   *   est signalé comme doublon possible, jamais fusionné.
    * - Saison : jamais demandée. Le fichier donne la saison en cours (sa
    *   `date_creation` la plus récente) et le statut de chaque ligne dicte la
    *   saison de la licence : « Active » → saison en cours, « Expirée » →
    *   saison précédente. Les autres statuts sont ignorés.
-   * - La catégorie de valeur d'une licence existante n'est jamais écrasée
-   *   (avertissement).
+   * - Exception : la catégorie de valeur d'une licence existante n'est
+   *   renseignée que si elle est vide, jamais écrasée (avertissement).
    */
   async importFromFile(buffer: Buffer, author?: string): Promise<ImportResultDto> {
     const { elicences, fileSeason } = this.readELicences(buffer);
@@ -89,7 +95,7 @@ export class UfolepImportService {
 
     // Une seule transaction : en cas d'erreur, rien n'est enregistré.
     await this.dataSource.transaction(async manager => {
-      const context = await this.buildContext(manager, accepted, author, fileSeason);
+      const context = await this.buildContext(manager, author, fileSeason);
       for (const elicence of accepted) {
         rows.push(this.importELicence(elicence, context));
       }
@@ -161,7 +167,6 @@ export class UfolepImportService {
 
   private async buildContext(
     manager: EntityManager,
-    elicences: UfolepELicence[],
     author: string | undefined,
     fileSeason: number,
   ): Promise<Context> {
@@ -173,11 +178,9 @@ export class UfolepImportService {
       else unlinkedClubsByName.set(clubKey(club.longName, club.dept), club);
     }
 
-    const fileNumbers = new Set(elicences.map(elicence => elicence.licenceNumber));
     const licences = await manager.find(LicenceEntity, { where: { fede: Federation.UFOLEP } });
     const licencesByNumber = new Map<string, LicenceEntity>();
     const licencesByIdentity = new Map<string, LicenceEntity[]>();
-    const homonymsByIdentity = new Map<string, LicenceEntity>();
     const duplicateNumbers = new Set<string>();
     for (const licence of licences) {
       const number =
@@ -191,28 +194,18 @@ export class UfolepImportService {
         if (!other || licence.licenceNumber === number) licencesByNumber.set(number, winner);
       }
       const key = identityKey(licence.name ?? '', licence.firstName ?? '', licence.dept);
-      if (isUfolepLicenceNumber(licence.licenceNumber ?? '')) {
-        // Numéro déjà attribué par l'e-licence : le numéro fait foi, jamais de
-        // rapprochement par identité (un même coureur peut avoir deux numéros).
-        homonymsByIdentity.set(key, licence);
-      } else if (!number || !fileNumbers.has(number)) {
-        // Numéro saisi à la main et absent du fichier : candidat au
-        // rapprochement par nom + prénom + département.
-        licencesByIdentity.set(key, [...(licencesByIdentity.get(key) ?? []), licence]);
-      }
+      licencesByIdentity.set(key, [...(licencesByIdentity.get(key) ?? []), licence]);
     }
 
     return {
       fileSeason,
       clubRows: [],
-      stamp: author ? `${author}/ImportUFOLEP` : 'ImportUFOLEP',
+      stamp: author ? `${author}/${IMPORT_STAMP}` : IMPORT_STAMP,
       clubsByElicenceName,
       unlinkedClubsByName,
       licencesByNumber,
       licencesByIdentity,
-      homonymsByIdentity,
       duplicateNumbers,
-      fileNumbers,
       clubsToSave: new Set(),
       licencesToSave: [],
     };
@@ -251,24 +244,41 @@ export class UfolepImportService {
     return club;
   }
 
+  /** Le numéro de licence est la seule clé de rapprochement. */
   private findExisting(
     elicence: UfolepELicence,
     row: ImportReportRow,
     context: Context,
   ): LicenceEntity | undefined {
-    const byNumber = context.licencesByNumber.get(elicence.licenceNumber);
-    if (byNumber) {
-      if (context.duplicateNumbers.has(elicence.licenceNumber)) {
-        row.warnings.push('Plusieurs licences OD portent ce numéro : doublon à fusionner');
-      }
-      return byNumber;
+    const existing = context.licencesByNumber.get(elicence.licenceNumber);
+    if (existing && context.duplicateNumbers.has(elicence.licenceNumber)) {
+      row.warnings.push('Plusieurs licences OD portent ce numéro : doublon à fusionner');
     }
+    return existing;
+  }
+
+  /**
+   * Signale un doublon possible : une autre licence porte le même nom, le même
+   * prénom et le même département sous un autre numéro. Rien n'est fusionné.
+   */
+  private flagDuplicate(
+    licence: LicenceEntity,
+    elicence: UfolepELicence,
+    row: ImportReportRow,
+    context: Context,
+  ): void {
     const key = identityKey(elicence.name, elicence.firstName, elicence.dept);
-    const candidates = context.licencesByIdentity.get(key) ?? [];
-    if (candidates.length !== 1) return undefined;
-    // Une licence ne sert qu'une fois : on la retire des candidats.
-    context.licencesByIdentity.delete(key);
-    return candidates[0];
+    const sameIdentity = context.licencesByIdentity.get(key) ?? [];
+    const others = sameIdentity.filter(other => other !== licence);
+    if (others.length > 0) {
+      const numbers = others.map(other => other.licenceNumber || 'sans numéro').join(', ');
+      row.warnings.push(
+        `Doublon possible : même nom, prénom et département que la licence ${numbers}`,
+      );
+    }
+    if (others.length === sameIdentity.length) {
+      context.licencesByIdentity.set(key, [...sameIdentity, licence]);
+    }
   }
 
   private importELicence(elicence: UfolepELicence, context: Context): ImportReportRow {
@@ -295,28 +305,22 @@ export class UfolepImportService {
       existing[field] = value;
     };
 
-    // Même numéro mais nom ET prénom différents : ce n'est pas le même coureur,
-    // on ne touche à rien. Un seul des deux diffère : on garde l'identité d'OD
-    // et on signale l'écart.
-    const sameName = comparisonKey(existing.name) === comparisonKey(elicence.name);
-    const sameFirstName = comparisonKey(existing.firstName) === comparisonKey(elicence.firstName);
-    if (!sameName || !sameFirstName) {
+    // L'import prend toujours les valeurs du fichier dès qu'elles diffèrent
+    // (une valeur vide dans le fichier n'efface rien). Seule exception : la
+    // catégorie de valeur, plus bas.
+    const sameIdentity =
+      comparisonKey(existing.name) === comparisonKey(elicence.name) &&
+      comparisonKey(existing.firstName) === comparisonKey(elicence.firstName);
+    if (!sameIdentity) {
       row.warnings.push(
-        `Identité OD « ${existing.name} ${existing.firstName} » ≠ e-licence` +
-          (sameName || sameFirstName ? '' : ' : licence non mise à jour'),
+        `Identité OD « ${existing.name} ${existing.firstName} » remplacée par celle du fichier`,
       );
-      if (!sameName && !sameFirstName) {
-        row.club = existing.club;
-        return;
-      }
     }
-
     set('licenceNumber', elicence.licenceNumber);
-    if (!existing.gender) set('gender', elicence.gender);
-    else if (elicence.gender && existing.gender !== elicence.gender) {
-      row.warnings.push(`Genre OD « ${existing.gender} » ≠ e-licence « ${elicence.gender} »`);
-    }
-    if (!existing.birthYear) set('birthYear', elicence.birthYear);
+    set('name', elicence.name);
+    set('firstName', elicence.firstName);
+    set('gender', elicence.gender);
+    set('birthYear', elicence.birthYear);
 
     // Le statut dicte la saison, sans autre condition.
     set('saison', ufolepLicenceSeason(elicence.etat, context.fileSeason));
@@ -329,7 +333,7 @@ export class UfolepImportService {
       row.warnings.push(NO_CATEA_MATCH);
     }
 
-    // Catégorie de valeur : jamais écrasée sur une licence existante.
+    // Catégorie de valeur : renseignée seulement si elle est vide, jamais écrasée.
     const catevField = elicence.elicenceType === 'CX' ? 'catevCX' : 'catev';
     if (elicence.catev) {
       if (!existing[catevField]) set(catevField, elicence.catev);
@@ -339,6 +343,8 @@ export class UfolepImportService {
         );
       }
     }
+
+    this.flagDuplicate(existing, elicence, row, context);
 
     if (changes.length === 0) return;
     existing.lastChanged = new Date();
@@ -379,15 +385,7 @@ export class UfolepImportService {
     if (!elicence.catea) {
       row.warnings.push(NO_CATEA_MATCH);
     }
-    const key = identityKey(elicence.name, elicence.firstName, elicence.dept);
-    const homonym = context.homonymsByIdentity.get(key);
-    if (homonym) {
-      row.warnings.push(
-        `Doublon possible : même nom, prénom et département que la licence ${homonym.licenceNumber}`,
-      );
-    } else {
-      context.homonymsByIdentity.set(key, licence);
-    }
+    this.flagDuplicate(licence, elicence, row, context);
     context.licencesToSave.push(licence);
     row.result = IMPORT_RESULT.created;
   }

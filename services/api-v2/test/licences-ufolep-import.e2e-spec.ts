@@ -206,7 +206,7 @@ describe('Import e-licence UFOLEP (e2e)', () => {
     const byNumber = new Map((await licences()).map(l => [l.licenceNumber, l]));
     expect(byNumber.get('031_00000001')).toMatchObject({
       name: 'DURAND',
-      firstName: 'JEAN-FRANCOIS',
+      firstName: 'Jean-François',
       gender: 'H',
       club: 'VELO CLUB DE TEST',
       dept: '31',
@@ -226,7 +226,7 @@ describe('Import e-licence UFOLEP (e2e)', () => {
       '"";"club créé";""',
     ]);
     expect(report[1]).toContain(
-      '"MARTIN";"LUC";"VELO CLUB DE TEST";"Licence au statut « Annulée »"',
+      '"MARTIN";"Luc";"VELO CLUB DE TEST";"Licence au statut « Annulée »"',
     );
   });
 
@@ -270,13 +270,15 @@ describe('Import e-licence UFOLEP (e2e)', () => {
     // Rapport : une ligne par licence du fichier, puis les clubs.
     expect(body.report.trim().split('\r\n')).toEqual([
       '"ligne";"resultat";"numero_licence";"nom";"prenom";"club";"detail";"avertissements"',
-      '"2";"mise à jour";"031_00000001";"DURAND";"PAUL";"VELO-CLUB DE TEST";"Numéro : 03100000001 → 031_00000001 | Saison : 2026 → 2027 | Catégorie d\'âge : AM 30/39 → AM 40/49";"Catégorie cyclocross OD « 3 » ≠ e-licence « 2 »"',
+      '"2";"mise à jour";"031_00000001";"DURAND";"Paul";"VELO-CLUB DE TEST";"Numéro : 03100000001 → 031_00000001 | Prénom : PAUL → Paul | Saison : 2026 → 2027 | Catégorie d\'âge : AM 30/39 → AM 40/49";"Catégorie cyclocross OD « 3 » ≠ e-licence « 2 »"',
       '"";"club lié";"";"";"";"VELO-CLUB DE TEST";"031555001 - VELO CLUB DE TEST";""',
     ]);
 
     const [licence] = await licences();
     expect(licence).toMatchObject({
       licenceNumber: '031_00000001',
+      // Le prénom saisi en majuscules prend l'écriture de la fédération.
+      firstName: 'Paul',
       saison: '2027',
       catea: 'AM 40/49',
       catevCX: '3',
@@ -301,6 +303,99 @@ describe('Import e-licence UFOLEP (e2e)', () => {
 
     const [licence] = await licences();
     expect(licence).toMatchObject({ saison: '2026', catea: 'AM 30/39', catev: '2', catevCX: '2' });
+  });
+
+  it('le numéro est la seule clé : même coureur sous un autre numéro = nouvelle licence et doublon signalé', async () => {
+    await dataSource.getRepository(LicenceEntity).save({
+      licenceNumber: '040_80923632',
+      name: 'DURAND',
+      firstName: 'PAUL',
+      gender: 'H',
+      dept: '31',
+      fede: Federation.UFOLEP,
+      saison: '2022',
+    });
+
+    const res = await importFile([
+      elicence({ code_adherent: '031_00000001', 'Nom prenom': 'DURAND Paul' }),
+    ]).expect(201);
+
+    const body = res.body as ImportResultDto;
+    expect(body.summary).toMatchObject({ created: 1, updated: 0 });
+    expect(body.report).toContain(
+      'Doublon possible : même nom, prénom et département que la licence 040_80923632',
+    );
+    expect(await licences()).toHaveLength(2);
+  });
+
+  it('prend toujours les valeurs du fichier quand elles diffèrent, sauf la catégorie de valeur', async () => {
+    await dataSource.getRepository(LicenceEntity).save({
+      licenceNumber: '031_00000001',
+      name: 'DURANT',
+      firstName: 'PAULE',
+      gender: 'F',
+      birthYear: '1990',
+      club: 'ANCIEN CLUB',
+      dept: '82',
+      catea: 'AF 30/39',
+      catevCX: '4A',
+      fede: Federation.UFOLEP,
+      saison: '2025',
+    });
+
+    const res = await importFile([
+      elicence({
+        code_adherent: '031_00000001',
+        'Nom prenom': 'DURAND Paul',
+        date_naissance: '02/12/1985',
+      }),
+    ]).expect(201);
+
+    const [licence] = await licences();
+    expect(licence).toMatchObject({
+      name: 'DURAND',
+      firstName: 'Paul',
+      gender: 'H',
+      birthYear: '1985',
+      club: 'VELO CLUB DE TEST',
+      dept: '31',
+      catea: 'AM 40/49',
+      saison: '2027',
+      // Catégorie de valeur déjà renseignée : jamais écrasée.
+      catevCX: '4A',
+    });
+    const report = (res.body as ImportResultDto).report;
+    expect(report).toContain('Nom : DURANT → DURAND | Prénom : PAULE → Paul | Genre : F → H');
+    expect(report).toContain('Identité OD « DURANT PAULE » remplacée par celle du fichier');
+    expect(report).toContain('Catégorie cyclocross OD « 4A » ≠ e-licence « 2 »');
+  });
+
+  it('une valeur vide dans le fichier n’efface pas celle de la licence', async () => {
+    await dataSource.getRepository(LicenceEntity).save({
+      licenceNumber: '031_00000001',
+      name: 'DURAND',
+      firstName: 'Paul',
+      gender: 'H',
+      birthYear: '1985',
+      fede: Federation.UFOLEP,
+    });
+
+    await importFile([
+      elicence({ code_adherent: '031_00000001', 'Nom prenom': 'DURAND Paul', sexe: '' }),
+    ]).expect(201);
+
+    expect((await licences())[0]).toMatchObject({ gender: 'H', birthYear: '1985' });
+  });
+
+  it('signale aussi le doublon entre deux licences créées par l’import', async () => {
+    const first = elicence({ code_adherent: '031_00000001', 'Nom prenom': 'DURAND Paul' });
+    await importFile([first]).expect(201);
+
+    const res = await importFile([{ ...first, code_adherent: '031_00000002' }]).expect(201);
+
+    expect((res.body as ImportResultDto).summary).toMatchObject({ created: 1, updated: 0 });
+    expect((res.body as ImportResultDto).report).toContain('Doublon possible');
+    expect(await licences()).toHaveLength(2);
   });
 
   it('met NC et avertit quand la catégorie d’âge du fichier n’a pas de correspondance', async () => {

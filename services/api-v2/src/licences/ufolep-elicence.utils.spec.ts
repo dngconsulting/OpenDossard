@@ -44,12 +44,12 @@ describe('ufolep-elicence.utils', () => {
   });
 
   describe('splitNomPrenom', () => {
-    it('coupe au premier mot qui n’est pas en majuscules, sans accents', () => {
+    it('coupe au premier mot qui n’est pas en majuscules et garde l’écriture du fichier', () => {
       expect(splitNomPrenom('DUPONT DE LA TOUR Jean-François')).toEqual({
         name: 'DUPONT DE LA TOUR',
-        firstName: 'JEAN-FRANCOIS',
+        firstName: 'Jean-François',
       });
-      expect(splitNomPrenom("GOUAL'CH Rémy")).toEqual({ name: "GOUAL'CH", firstName: 'REMY' });
+      expect(splitNomPrenom("GOUAL'CH Rémy")).toEqual({ name: "GOUAL'CH", firstName: 'Rémy' });
     });
 
     it('prend le dernier mot comme prénom quand tout est en majuscules', () => {
@@ -79,7 +79,7 @@ describe('ufolep-elicence.utils', () => {
         line: 2,
         licenceNumber: '031_12345678',
         name: 'DUPONT DE LA TOUR',
-        firstName: 'JEAN-FRANCOIS',
+        firstName: 'Jean-François',
         gender: 'H',
         clubRaw: '002602009 - UNION VELOCIPEDIQUE DE PINON ANIZY',
         clubName: 'UNION VELOCIPEDIQUE DE PINON ANIZY',

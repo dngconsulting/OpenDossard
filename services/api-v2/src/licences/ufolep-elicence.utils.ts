@@ -138,8 +138,8 @@ export function normalizeUfolepLicenceNumber(value: string | null | undefined): 
   return lettered ? lettered[1] : undefined;
 }
 
-/** Majuscules sans accents, espaces compactés : forme des noms dans OD. */
-export function toUpperAscii(value: string): string {
+/** Majuscules sans accents, espaces compactés. */
+function toUpperAscii(value: string): string {
   return value
     .normalize('NFD')
     .replace(/[\u0300-\u036f]/g, '')
@@ -157,7 +157,8 @@ export function comparisonKey(value: string | null | undefined): string {
 
 /**
  * `DUPONT DE LA TOUR Jean-François` → nom / prénom : le nom s'arrête au
- * premier mot qui n'est pas entièrement en majuscules.
+ * premier mot qui n'est pas entièrement en majuscules. Les deux sont gardés
+ * tels que la fédération les écrit (casse et accents).
  */
 export function splitNomPrenom(value: string): { name: string; firstName: string } {
   const words = value.split(/\s+/).filter(Boolean);
@@ -166,8 +167,8 @@ export function splitNomPrenom(value: string): { name: string; firstName: string
   // Tout en majuscules : on ne sait pas couper, le dernier mot fait office de prénom.
   if (index === words.length && words.length > 1) index = words.length - 1;
   return {
-    name: toUpperAscii(words.slice(0, index).join(' ')),
-    firstName: toUpperAscii(words.slice(index).join(' ')),
+    name: words.slice(0, index).join(' '),
+    firstName: words.slice(index).join(' '),
   };
 }
 
