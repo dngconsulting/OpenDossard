@@ -6,6 +6,7 @@ import type { ImportResult } from '@/api/licences.api';
 import { LicencesDataTable } from '@/components/data/LicencesTable.tsx';
 import Layout from '@/components/layout/Layout.tsx';
 import { ImportResultDialog } from '@/components/licences/ImportResultDialog';
+import { UfolepImportDialog } from '@/components/licences/UfolepImportDialog';
 import { Button } from '@/components/ui/button.tsx';
 import { DebouncedSearchInput } from '@/components/ui/debounced-search-input';
 import {
@@ -25,7 +26,8 @@ import {
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip';
 import { useExportLicencesCSV } from '@/hooks/useExportLicencesCSV';
 import { useExportLicencesPDF } from '@/hooks/useExportLicencesPDF';
-import { useDeleteLicence, useImportElicence, useLicences } from '@/hooks/useLicences';
+import { useDeleteLicence, useImportFsgt, useLicences } from '@/hooks/useLicences';
+import useUserStore from '@/store/UserStore';
 import type { LicenceType } from '@/types/licences.ts';
 
 export default function LicencesPage() {
@@ -43,15 +45,26 @@ export default function LicencesPage() {
   const { exportPDF, isExporting: isExportingPDF } = useExportLicencesPDF(params, totalLicences);
   const { exportCSV, isExporting: isExportingCSV } = useExportLicencesCSV(params, totalLicences);
   const fileInputRef = useRef<HTMLInputElement>(null);
-  const importMutation = useImportElicence();
+  // Les imports sont réservés aux admins ; un admin rattaché à des fédérations
+  // n'importe que pour celles-ci (liste vide = aucune restriction).
+  const isAdmin = useUserStore(state => state.user?.roles?.includes('ADMIN') ?? false);
+  const federations = useUserStore(state => state.user?.federations);
+  const canImport = (fede: string) =>
+    isAdmin && (!federations || federations.length === 0 || federations.includes(fede));
+  const canImportFsgt = canImport('FSGT');
+  const canImportUfolep = canImport('UFOLEP');
+  const importMutation = useImportFsgt();
   const deleteMutation = useDeleteLicence();
   const [importResult, setImportResult] = useState<ImportResult | null>(null);
+  const [importLabel, setImportLabel] = useState('Import FSGT');
+  const [ufolepImportOpen, setUfolepImportOpen] = useState(false);
 
   const handleImportFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) {return;}
     try {
       const result = await importMutation.mutateAsync(file);
+      setImportLabel('Import FSGT');
       setImportResult(result);
     } catch {
       // error handled by mutation/error-handler
@@ -125,22 +138,34 @@ export default function LicencesPage() {
         {isExportingCSV ? <Loader2 className="animate-spin" /> : <FileSpreadsheet />}
         Export CSV
       </Button>
-      <TooltipProvider>
-        <Tooltip>
-          <TooltipTrigger asChild>
-            <Button
-              variant="action"
-              className="hidden md:flex"
-              onClick={() => fileInputRef.current?.click()}
-              disabled={importMutation.isPending}
-            >
-              {importMutation.isPending ? <Loader2 className="animate-spin" /> : <Upload />}
-              Import e-licence
-            </Button>
-          </TooltipTrigger>
-          <TooltipContent>Importer un fichier fourni par Exalto E-licences</TooltipContent>
-        </Tooltip>
-      </TooltipProvider>
+      {canImportFsgt && (
+        <TooltipProvider>
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <Button
+                variant="action"
+                className="hidden md:flex"
+                onClick={() => fileInputRef.current?.click()}
+                disabled={importMutation.isPending}
+              >
+                {importMutation.isPending ? <Loader2 className="animate-spin" /> : <Upload />}
+                Import FSGT
+              </Button>
+            </TooltipTrigger>
+            <TooltipContent>Importer un fichier fourni par Exalto E-licences</TooltipContent>
+          </Tooltip>
+        </TooltipProvider>
+      )}
+      {canImportUfolep && (
+        <Button
+          variant="action"
+          className="hidden md:flex"
+          onClick={() => setUfolepImportOpen(true)}
+        >
+          <Upload />
+          Import UFOLEP
+        </Button>
+      )}
       {/* Mobile: menu déroulant */}
       <DropdownMenu>
         <DropdownMenuTrigger asChild className="md:hidden">
@@ -165,17 +190,25 @@ export default function LicencesPage() {
             )}
             Export CSV
           </DropdownMenuItem>
-          <DropdownMenuItem
-            onClick={() => fileInputRef.current?.click()}
-            disabled={importMutation.isPending}
-          >
-            {importMutation.isPending ? (
-              <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-            ) : (
+          {canImportFsgt && (
+            <DropdownMenuItem
+              onClick={() => fileInputRef.current?.click()}
+              disabled={importMutation.isPending}
+            >
+              {importMutation.isPending ? (
+                <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+              ) : (
+                <Upload className="mr-2 h-4 w-4" />
+              )}
+              Import FSGT
+            </DropdownMenuItem>
+          )}
+          {canImportUfolep && (
+            <DropdownMenuItem onClick={() => setUfolepImportOpen(true)}>
               <Upload className="mr-2 h-4 w-4" />
-            )}
-            Import e-licence
-          </DropdownMenuItem>
+              Import UFOLEP
+            </DropdownMenuItem>
+          )}
         </DropdownMenuContent>
       </DropdownMenu>
     </>
@@ -201,7 +234,17 @@ export default function LicencesPage() {
         className="hidden"
         onChange={handleImportFile}
       />
+      <UfolepImportDialog
+        open={ufolepImportOpen}
+        onClose={() => setUfolepImportOpen(false)}
+        onResult={result => {
+          setUfolepImportOpen(false);
+          setImportLabel('Import UFOLEP');
+          setImportResult(result);
+        }}
+      />
       <ImportResultDialog
+        label={importLabel}
         result={importResult}
         onClose={() => setImportResult(null)}
       />

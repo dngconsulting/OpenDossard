@@ -1,4 +1,12 @@
-import { AlertTriangle, ChevronDown, Plus, RefreshCw, SkipForward } from 'lucide-react';
+import {
+  AlertTriangle,
+  Building2,
+  ChevronDown,
+  Link2,
+  Plus,
+  RefreshCw,
+  SkipForward,
+} from 'lucide-react';
 import { useState } from 'react';
 
 import { Badge } from '@/components/ui/badge';
@@ -7,6 +15,7 @@ import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/component
 import {
   Dialog,
   DialogContent,
+  DialogDescription,
   DialogFooter,
   DialogHeader,
   DialogTitle,
@@ -14,6 +23,8 @@ import {
 import type { ImportResult } from '@/api/licences.api';
 
 type Props = {
+  /** Nom de l'import affiché en titre : « Import FSGT », « Import UFOLEP ». */
+  label: string;
   result: ImportResult | null;
   onClose: () => void;
 };
@@ -50,16 +61,26 @@ function Section({
   );
 }
 
-export function ImportResultDialog({ result, onClose }: Props) {
+export function ImportResultDialog({ label, result, onClose }: Props) {
   if (!result) return null;
 
   const { summary, details } = result;
+  const clubsLinked = details.clubsLinked ?? [];
+  const clubsCreated = details.clubsCreated ?? [];
 
   return (
     <Dialog open={!!result} onOpenChange={open => !open && onClose()}>
       <DialogContent className="sm:max-w-lg">
         <DialogHeader>
-          <DialogTitle>Résultat de l'import e-licence</DialogTitle>
+          <DialogTitle>
+            {label} : résultat
+          </DialogTitle>
+          {result.saison && (
+            <DialogDescription>
+              Saison {result.saison} pour les licences « Active », {Number(result.saison) - 1} pour
+              les « Expirée ».
+            </DialogDescription>
+          )}
         </DialogHeader>
 
         <div className="flex flex-wrap gap-2">
@@ -81,6 +102,18 @@ export function ImportResultDialog({ result, onClose }: Props) {
           {summary.skipped > 0 && (
             <Badge variant="destructive">
               {summary.skipped} ignorée{summary.skipped > 1 ? 's' : ''}
+            </Badge>
+          )}
+          {clubsCreated.length > 0 && (
+            <Badge variant="outline">
+              {clubsCreated.length} club{clubsCreated.length > 1 ? 's' : ''} créé
+              {clubsCreated.length > 1 ? 's' : ''}
+            </Badge>
+          )}
+          {clubsLinked.length > 0 && (
+            <Badge variant="outline">
+              {clubsLinked.length} club{clubsLinked.length > 1 ? 's' : ''} lié
+              {clubsLinked.length > 1 ? 's' : ''}
             </Badge>
           )}
         </div>
@@ -114,6 +147,22 @@ export function ImportResultDialog({ result, onClose }: Props) {
             {details.skipped.map((s, i) => (
               <div key={i}>
                 <strong>{s.rider}</strong> — {s.reason}
+              </div>
+            ))}
+          </Section>
+
+          <Section title="Clubs créés" icon={Building2} count={clubsCreated.length} color="text-emerald-500">
+            {clubsCreated.map((c, i) => (
+              <div key={i}>
+                <strong>{c.club}</strong> — {c.elicenceName}
+              </div>
+            ))}
+          </Section>
+
+          <Section title="Clubs liés" icon={Link2} count={clubsLinked.length} color="text-blue-500">
+            {clubsLinked.map((c, i) => (
+              <div key={i}>
+                <strong>{c.club}</strong> — {c.elicenceName}
               </div>
             ))}
           </Section>

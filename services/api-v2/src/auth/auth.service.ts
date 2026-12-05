@@ -158,6 +158,9 @@ export class AuthService {
       roles: user.getRolesArray(),
       phone: user.phone,
       organisation: user.organisation,
+      // Liste vide = aucune restriction. Sert au back-office à masquer les
+      // actions réservées à une fédération (imports de licences).
+      federations: user.federations ?? [],
     };
   }
 

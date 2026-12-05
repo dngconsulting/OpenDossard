@@ -202,13 +202,34 @@ export class LicencesService {
   }
 
   /**
+   * Recherche tolérante à la ponctuation : `06496287404` retrouve
+   * `064_96287404` (les numéros UFOLEP ont été normalisés au format e-licence,
+   * les coureurs saisissent encore l'ancienne forme). Ne répond que si une
+   * seule licence correspond.
+   */
+  private async findByCompactLicenceNumber(licenceNumber: string): Promise<LicenceEntity | null> {
+    const compact = licenceNumber.replace(/[^A-Za-z0-9]/g, '');
+    if (!compact) return null;
+    const matches = await this.licenceRepository
+      .createQueryBuilder('licence')
+      .where("UPPER(REGEXP_REPLACE(licence.licenceNumber, '[^A-Za-z0-9]', '', 'g')) = :compact", {
+        compact: compact.toUpperCase(),
+      })
+      .take(2)
+      .getMany();
+    return matches.length === 1 ? matches[0] : null;
+  }
+
+  /**
    * Lookup d'une licence par son numéro (clé business). Utilisé par le flux
    * de paiement HelloAsso pour confirmer l'identité du coureur avant engagement.
    * Retourne un DTO restreint (pas l'entité complète) — exclut les champs
    * internes (author, comment, lastChanged) qui n'ont rien à faire côté payeur.
    */
   async findByLicenceNumber(licenceNumber: string): Promise<LicenceLookupResponseDto> {
-    const licence = await this.licenceRepository.findOne({ where: { licenceNumber } });
+    const licence =
+      (await this.licenceRepository.findOne({ where: { licenceNumber } })) ??
+      (await this.findByCompactLicenceNumber(licenceNumber));
     if (!licence) {
       throw new NotFoundException(`Licence avec numéro "${licenceNumber}" introuvable`);
     }

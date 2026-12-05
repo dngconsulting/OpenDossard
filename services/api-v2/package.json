@@ -47,6 +47,8 @@
     "class-validator": "^0.14.3",
     "compression": "^1.8.2",
     "csv-parse": "^6.1.0",
+    "fast-xml-parser": "5.12.1",
+    "fflate": "0.8.3",
     "firebase-admin": "^13.8.0",
     "jsdom": "^28.0.0",
     "jspdf": "^4.2.1",

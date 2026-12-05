@@ -2,7 +2,11 @@ import { useQuery, useMutation, useQueryClient, keepPreviousData } from '@tansta
 import { useCallback, useMemo } from 'react';
 import { useSearchParams } from 'react-router-dom';
 
-import { licencesApi, type CreateLicenceDto, type UpdateLicenceDto } from '@/api/licences.api';
+import {
+  licencesApi,
+  type CreateLicenceDto,
+  type UpdateLicenceDto,
+} from '@/api/licences.api';
 import useUserStore from '@/store/UserStore';
 import type { LicenceType, LicenceFilters, PaginationParams } from '@/types/licences';
 
@@ -200,14 +204,25 @@ export function useDeleteLicence() {
   });
 }
 
-export function useImportElicence() {
+export function useImportFsgt() {
   const queryClient = useQueryClient();
 
   return useMutation({
-    mutationFn: (file: File) => licencesApi.importElicence(file),
+    mutationFn: (file: File) => licencesApi.importFsgt(file),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['licences'] });
     },
   });
 }
 
+export function useImportUfolep() {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: (file: File) => licencesApi.importUfolep(file),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['licences'] });
+      queryClient.invalidateQueries({ queryKey: ['clubs'] });
+    },
+  });
+}

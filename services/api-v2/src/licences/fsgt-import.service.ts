@@ -9,11 +9,11 @@ import {
   extractBirthYear,
   formatDepartement,
   parseElicenceCsv,
-} from './elicence-csv.utils';
+} from './fsgt-elicence.utils';
 import { Federation } from '../common/enums';
 
 @Injectable()
-export class LicenceImportService {
+export class FsgtImportService {
   constructor(
     @InjectRepository(LicenceEntity)
     private readonly licenceRepository: Repository<LicenceEntity>,
@@ -22,7 +22,7 @@ export class LicenceImportService {
   ) {}
 
   /**
-   * Import licences from e-licence CSV file
+   * Importe les licences FSGT depuis un export CSV e-licence (Exalto)
    */
   async importFromCsv(fileContent: string, author?: string): Promise<ImportResultDto> {
     let rows;

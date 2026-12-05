@@ -14,6 +14,7 @@ import {
   ParseBoolPipe,
   HttpCode,
   HttpStatus,
+  BadRequestException,
 } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
 import {
@@ -27,7 +28,8 @@ import {
   ApiQuery,
 } from '@nestjs/swagger';
 import { LicencesService } from './licences.service';
-import { LicenceImportService } from './licence-import.service';
+import { FsgtImportService } from './fsgt-import.service';
+import { UfolepImportService } from './ufolep-import.service';
 import { LicenceEligibilityService } from './licence-eligibility.service';
 import { LicenceEntity } from './entities/licence.entity';
 import {
@@ -37,12 +39,15 @@ import {
   ImportResultDto,
   LicenceLookupResponseDto,
   LicenceSearchResultDto,
+  UfolepImportResultDto,
 } from './dto';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { RolesGuard } from '../auth/guards/roles.guard';
 import { Roles } from '../auth/decorators/roles.decorator';
 import { CurrentUser } from '../auth/decorators/current-user.decorator';
-import { Role } from '../common/enums';
+import { Federation, Role } from '../common/enums';
+import { AuthorizationService } from '../auth/authorization.service';
+import { AuthenticatedUser } from '../auth/types/authenticated-user';
 import { PaginatedResponseDto } from '../common/dto';
 
 @ApiTags('Licences')
@@ -52,7 +57,9 @@ import { PaginatedResponseDto } from '../common/dto';
 export class LicencesController {
   constructor(
     private readonly licencesService: LicencesService,
-    private readonly licenceImportService: LicenceImportService,
+    private readonly fsgtImportService: FsgtImportService,
+    private readonly authorizationService: AuthorizationService,
+    private readonly ufolepImportService: UfolepImportService,
     private readonly licenceEligibilityService: LicenceEligibilityService,
   ) {}
 
@@ -167,10 +174,10 @@ confirmer l'identité du coureur avant engagement. Retourne un DTO restreint
     return { success: true };
   }
 
-  @Post('import')
+  @Post('import-fsgt')
   @Roles(Role.ADMIN)
   @UseInterceptors(FileInterceptor('file'))
-  @ApiOperation({ summary: 'Import licences from CSV file' })
+  @ApiOperation({ summary: 'Import des licences FSGT depuis un export e-licence (csv)' })
   @ApiConsumes('multipart/form-data')
   @ApiBody({
     schema: {
@@ -184,11 +191,42 @@ confirmer l'identité du coureur avant engagement. Retourne un DTO restreint
     },
   })
   @ApiResponse({ status: 201, description: 'Import result' })
-  async importCsv(
+  async importFsgt(
     @UploadedFile() file: Express.Multer.File,
-    @CurrentUser('email') author: string,
+    @CurrentUser() user: AuthenticatedUser,
   ): Promise<ImportResultDto> {
+    await this.authorizationService.assertFederationAccess(user, Federation.FSGT);
     const content = file.buffer.toString('utf-8');
-    return this.licenceImportService.importFromCsv(content, author);
+    return this.fsgtImportService.importFromCsv(content, user.email);
+  }
+
+  @Post('import-ufolep')
+  @Roles(Role.ADMIN)
+  @UseInterceptors(FileInterceptor('file'))
+  @ApiOperation({
+    summary: 'Import des licences UFOLEP depuis une extraction e-licence (xlsx ou csv)',
+    description:
+      'Lie ou crée les clubs, crée ou met à jour les licences « Active » (saison du fichier) et « Expirée » (saison précédente).',
+  })
+  @ApiConsumes('multipart/form-data')
+  @ApiBody({
+    schema: {
+      type: 'object',
+      required: ['file'],
+      properties: {
+        file: { type: 'string', format: 'binary' },
+      },
+    },
+  })
+  @ApiResponse({ status: 201, description: "Rapport d'import", type: UfolepImportResultDto })
+  async importUfolep(
+    @UploadedFile() file: Express.Multer.File,
+    @CurrentUser() user: AuthenticatedUser,
+  ): Promise<UfolepImportResultDto> {
+    await this.authorizationService.assertFederationAccess(user, Federation.UFOLEP);
+    if (!file) {
+      throw new BadRequestException('Fichier manquant');
+    }
+    return this.ufolepImportService.importFromFile(file.buffer, user.email);
   }
 }
