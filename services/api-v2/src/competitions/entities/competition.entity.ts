@@ -23,6 +23,7 @@ export class CompetitionEntity {
 
   @ApiPropertyOptional()
   @Column({ name: 'club_id', nullable: true })
+  @Index('idx_competition_club_id')
   clubId: number;
 
   @ApiPropertyOptional()

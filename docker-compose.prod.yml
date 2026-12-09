@@ -2,6 +2,7 @@ services:
   dossarddb:
     container_name: dossarddb
     image: postgres:12-alpine3.20
+    command: postgres -c jit=off
     volumes:
       - postgres:/var/lib/postgresql/data:rw
     ports:

@@ -2,6 +2,8 @@ services:
   dossarddb:
     container_name: dossarddb
     image: postgres:12-alpine3.20
+    # JIT coupé, comme en production (voir docker-compose.prod.yml).
+    command: postgres -c jit=off
     volumes:
       - postgres:/var/lib/postgresql/data:rw
     environment:
