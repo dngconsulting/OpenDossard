@@ -1,4 +1,8 @@
-import { computeCateaFromBirthYear, normalizeSaison, parseElicenceCsv } from './fsgt-elicence.utils';
+import {
+  computeCateaFromBirthYear,
+  normalizeSaison,
+  parseElicenceCsv,
+} from './fsgt-elicence.utils';
 
 /** Année de naissance donnant `age` ans sur la saison courante (même base que la fonction). */
 const birthYearForAge = (age: number): string => String(new Date().getFullYear() - age);
@@ -34,6 +38,30 @@ describe('computeCateaFromBirthYear', () => {
     [70, 'SA'],
   ])('%i ans (H) → %s (non-régression)', (age, expected) => {
     expect(computeCateaFromBirthYear(birthYearForAge(age), 'H')).toBe(expected);
+  });
+});
+
+describe('computeCateaFromBirthYear — saison de la licence', () => {
+  afterEach(() => {
+    jest.useRealTimers();
+  });
+
+  it.each(['2026-12-12', '2027-06-01', '2030-01-01'])(
+    'né en 2012, saison 2027 → Cadet, même si on est le %s',
+    today => {
+      jest.useFakeTimers().setSystemTime(new Date(today));
+      expect(computeCateaFromBirthYear('2012', 'H', '2027')).toBe('C');
+      expect(computeCateaFromBirthYear('2012', 'F', '2027')).toBe('FC');
+    },
+  );
+
+  it('né en 2012, saison 2026 → Minime', () => {
+    expect(computeCateaFromBirthYear('2012', 'H', '2026')).toBe('M');
+  });
+
+  it.each([undefined, '', 'abc'])('saison %p → repli sur l’année en cours', saison => {
+    jest.useFakeTimers().setSystemTime(new Date('2026-12-12'));
+    expect(computeCateaFromBirthYear('2012', 'H', saison)).toBe('M');
   });
 });
 

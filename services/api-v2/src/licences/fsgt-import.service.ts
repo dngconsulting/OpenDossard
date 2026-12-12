@@ -201,7 +201,7 @@ export class FsgtImportService {
     // Catea (from birthYear + gender)
     if (elicence.birthDay && elicence.gender) {
       const birthYear = extractBirthYear(elicence.birthDay);
-      const catea = computeCateaFromBirthYear(birthYear, elicence.gender);
+      const catea = computeCateaFromBirthYear(birthYear, elicence.gender, elicence.saison);
       if (catea && catea !== existing.catea) {
         changes.push(describeChange('catea', existing.catea, catea));
         existing.catea = catea;
@@ -255,7 +255,7 @@ export class FsgtImportService {
     const birthYear = elicence.birthDay ? extractBirthYear(elicence.birthDay) : undefined;
     const catea =
       birthYear && elicence.gender
-        ? computeCateaFromBirthYear(birthYear, elicence.gender) || 'NC'
+        ? computeCateaFromBirthYear(birthYear, elicence.gender, elicence.saison) || 'NC'
         : 'NC';
 
     const newLicence = this.licenceRepository.create({
