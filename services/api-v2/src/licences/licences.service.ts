@@ -4,6 +4,7 @@ import { Brackets, Repository, SelectQueryBuilder } from 'typeorm';
 import { LicenceEntity } from './entities/licence.entity';
 import { RaceEntity } from '../races/entities/race.entity';
 import { ChallengeArchiveRiderEntity } from '../challenges/entities/challenge-archive-rider.entity';
+import { HelloAssoPaymentEntity } from '../helloasso/entities/helloasso-payment.entity';
 import {
   CreateLicenceDto,
   FilterLicenceDto,
@@ -24,6 +25,8 @@ export class LicencesService {
     private raceRepository: Repository<RaceEntity>,
     @InjectRepository(ChallengeArchiveRiderEntity)
     private challengeArchiveRepository: Repository<ChallengeArchiveRiderEntity>,
+    @InjectRepository(HelloAssoPaymentEntity)
+    private helloAssoPaymentRepository: Repository<HelloAssoPaymentEntity>,
   ) {}
 
   private applyFilter(
@@ -433,6 +436,14 @@ export class LicencesService {
     if (archivedCount > 0) {
       throw new ConflictException(
         'Ce licencié figure dans le classement archivé d’un challenge, il ne peut être supprimé',
+      );
+    }
+    // Un paiement HelloAsso survit à la suppression de l'engagement (historique
+    // comptable, FK RESTRICT) : quel que soit son statut, il bloque la suppression.
+    const paymentCount = await this.helloAssoPaymentRepository.count({ where: { licenceId: id } });
+    if (paymentCount > 0) {
+      throw new ConflictException(
+        'Ce licencié a un paiement HelloAsso enregistré, il ne peut être supprimé',
       );
     }
     await this.licenceRepository.remove(licence);

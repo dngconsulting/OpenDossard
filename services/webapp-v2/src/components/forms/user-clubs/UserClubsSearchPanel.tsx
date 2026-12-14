@@ -1,4 +1,4 @@
-import { Plus } from 'lucide-react';
+import { Plus, X } from 'lucide-react';
 import { useMemo, useState } from 'react';
 
 import { Button } from '@/components/ui/button';
@@ -10,7 +10,9 @@ import { groupClubsByDept } from '@/lib/group-clubs-by-dept';
 import { pluralize } from '@/lib/pluralize';
 import type { ClubType } from '@/types/clubs';
 import type { DepartmentType } from '@/types/departments';
+import type { UserDelegation } from '@/types/users';
 import { normalizeClubName } from '@/utils/club-name';
+import { isClubInDelegations } from '@/utils/user-management';
 
 // Fédérations sélectionnables pour la recherche de clubs gérés.
 const FEDES = ['FSGT', 'UFOLEP', 'FFC', 'FFVELO', 'CYCLOS', 'FFTRI'] as const;
@@ -22,17 +24,34 @@ type UserClubsSearchPanelProps = {
   deptNameByCode: Map<string, string>;
   departments: DepartmentType[];
   isPending: boolean;
-  onAdd: (clubIds: number[]) => Promise<void> | void;
+  /**
+   * Périmètre d'un délégué : seules ses fédérations, ses départements et ses
+   * clubs sont proposés. Absent = aucune limite (super admin).
+   */
+  scope?: UserDelegation[];
+  /**
+   * Fédérations du compte auquel on ajoute des clubs. Non vide : la fédération
+   * est déduite, le filtre disparaît et seuls les clubs de ces fédérations sont
+   * proposés. Vide ou absent = compte sans restriction, le filtre reste libre.
+   * Sans effet pour un délégué (`scope`) : il rattache tout club de son
+   * périmètre, et l'API ajoute la fédération au compte s'il ne la porte pas.
+   */
+  federations?: string[];
+  /** `clubs` reprend les mêmes clubs que `clubIds`, pour un appelant qui les affiche. */
+  onAdd: (clubIds: number[], clubs: ClubType[]) => Promise<void> | void;
 };
 
 /**
  * Bloc "Recherche + ajout" de la section Clubs gérés.
  *
- * - Filtres cumulables : recherche par nom (côté client), fédération
- *   (single-select), départements (multi-select).
+ * - Filtres cumulables : recherche par nom (côté client), fédérations et
+ *   départements (multi-select). Si le compte porte des fédérations, elles
+ *   s'imposent : pas de filtre fédération, la liste s'affiche d'emblée.
  * - Résultats groupés par département (cf. `groupClubsByDept`).
  * - Barre d'actions `sticky top-0` (Tout sélectionner + Ajouter) reste visible
  *   pendant le scroll de la liste.
+ * - La liste est fermée à l'arrivée ; après un ajout, elle se referme et les
+ *   filtres sont vidés.
  * - State interne : filtres + sélection. Le composant remonte uniquement les
  *   `clubIds` choisis via `onAdd` ; le parent gère l'appel API.
  */
@@ -41,25 +60,49 @@ export function UserClubsSearchPanel({
   deptNameByCode,
   departments,
   isPending,
+  scope,
+  federations,
   onAdd,
 }: UserClubsSearchPanelProps) {
   const [searchName, setSearchName] = useState('');
   const [fedeCodes, setFedeCodes] = useState<string[]>([]);
   const [deptCodes, setDeptCodes] = useState<string[]>([]);
   const [selectedToAdd, setSelectedToAdd] = useState<Set<number>>(new Set());
+  // Liste fermée à l'arrivée et après un ajout ; toucher à un filtre l'ouvre.
+  const [closed, setClosed] = useState(true);
 
-  const searchEnabled = fedeCodes.length > 0 || deptCodes.length > 0;
+  // Fédérations imposées par le compte ; `null` = filtre au choix (compte sans
+  // fédération, ou délégué : son périmètre fait déjà la limite).
+  const imposedFedes = !scope && federations && federations.length > 0 ? federations : null;
 
-  const searchQuery = useClubsLegacySearch({ fedes: fedeCodes, depts: deptCodes });
+  const searchFedes = imposedFedes ?? fedeCodes;
+  const searchEnabled = imposedFedes !== null || fedeCodes.length > 0 || deptCodes.length > 0;
 
-  const departmentOptions: MultiSelectOption[] = useMemo(
-    () => departments.map(d => ({ value: d.code, label: `${d.name} (${d.code})` })),
-    [departments],
+  const searchQuery = useClubsLegacySearch({ fedes: searchFedes, depts: deptCodes });
+
+  const fedeOptions = useMemo(
+    () => (scope ? FEDE_OPTIONS.filter(o => scope.some(d => d.fede === o.value)) : FEDE_OPTIONS),
+    [scope],
   );
+
+  // Une délégation sans département couvre toute la fédération : dans ce cas
+  // tous les départements restent proposés.
+  const departmentOptions: MultiSelectOption[] = useMemo(() => {
+    const limited = scope && scope.every(d => d.depts.length > 0);
+    const allowed = limited ? new Set(scope.flatMap(d => d.depts)) : null;
+    return departments
+      .filter(d => !allowed || allowed.has(d.code))
+      .map(d => ({ value: d.code, label: `${d.name} (${d.code})` }));
+  }, [departments, scope]);
 
   // Filtre par nom côté client (l'endpoint legacy ne supporte pas search).
   const filteredResults: ClubType[] = useMemo(() => {
-    const raw = searchQuery.data ?? [];
+    // Filtré aussi ici : pendant un rechargement, la requête garde les
+    // résultats précédents, qui peuvent être ceux d'une autre fédération.
+    const all = (searchQuery.data ?? []).filter(
+      c => !imposedFedes || (c.fede !== null && imposedFedes.includes(c.fede)),
+    );
+    const raw = scope ? all.filter(c => isClubInDelegations(c, scope)) : all;
     const q = normalizeClubName(searchName);
     if (!q) {return raw;}
     return raw.filter(
@@ -67,7 +110,7 @@ export function UserClubsSearchPanel({
         normalizeClubName(c.longName).includes(q) ||
         (c.shortName ? normalizeClubName(c.shortName).includes(q) : false),
     );
-  }, [searchQuery.data, searchName]);
+  }, [searchQuery.data, searchName, scope, imposedFedes]);
 
   const truncated = filteredResults.length > RESULTS_LIMIT;
   const visibleResults = truncated ? filteredResults.slice(0, RESULTS_LIMIT) : filteredResults;
@@ -104,30 +147,49 @@ export function UserClubsSearchPanel({
 
   const handleAddSelection = async () => {
     if (selectedAddable.length === 0) {return;}
-    await onAdd(selectedAddable.map(c => c.id));
+    await onAdd(
+      selectedAddable.map(c => c.id),
+      selectedAddable,
+    );
+    close();
+  };
+
+  /** Referme la liste et repart de zéro : sélection et filtres vidés. */
+  const close = () => {
     setSelectedToAdd(new Set());
+    setSearchName('');
+    setFedeCodes([]);
+    setDeptCodes([]);
+    setClosed(true);
+  };
+
+  const changeFilter = <T,>(apply: (value: T) => void) => (value: T) => {
+    apply(value);
+    setClosed(false);
   };
 
   return (
     <div className="space-y-3">
       <div className="flex flex-col sm:flex-row gap-2">
         <Input
-          placeholder="Rechercher un club par nom…"
+          placeholder="Ajouter un ou plusieurs clubs par nom…"
           value={searchName}
-          onChange={e => setSearchName(e.target.value)}
+          onChange={e => changeFilter(setSearchName)(e.target.value)}
           className="h-9 flex-1"
         />
-        <MultiSelect
-          options={FEDE_OPTIONS}
-          selected={fedeCodes}
-          onChange={setFedeCodes}
-          placeholder="Toutes fédés"
-          className="w-full sm:w-44"
-        />
+        {!imposedFedes && (
+          <MultiSelect
+            options={fedeOptions}
+            selected={fedeCodes}
+            onChange={changeFilter(setFedeCodes)}
+            placeholder="Toutes fédés"
+            className="w-full sm:w-44"
+          />
+        )}
         <MultiSelect
           options={departmentOptions}
           selected={deptCodes}
-          onChange={setDeptCodes}
+          onChange={changeFilter(setDeptCodes)}
           placeholder="Départements"
           className="w-full sm:w-56"
         />
@@ -135,8 +197,13 @@ export function UserClubsSearchPanel({
 
       {!searchEnabled ? (
         <p className="text-sm text-muted-foreground py-2">
-          Sélectionne une fédération ou un département pour afficher des clubs.
+          Sélectionnez une fédération ou un département pour afficher des clubs à ajouter
         </p>
+      ) : closed ? (
+        // Fédération déduite du compte : aucun filtre à toucher pour ouvrir la liste.
+        <Button type="button" variant="outline" size="sm" onClick={() => setClosed(false)}>
+          Afficher les clubs pouvant être ajoutés
+        </Button>
       ) : searchQuery.isLoading ? (
         <p className="text-sm text-muted-foreground py-2">Recherche…</p>
       ) : filteredResults.length === 0 ? (
@@ -160,16 +227,22 @@ export function UserClubsSearchPanel({
                   {truncated ? ` sur ${filteredResults.length}` : ''})
                 </span>
               </label>
-              <Button
-                type="button"
-                size="sm"
-                onClick={() => void handleAddSelection()}
-                disabled={selectedAddable.length === 0 || isPending}
-                className="gap-1.5"
-              >
-                <Plus className="h-4 w-4" />
-                Ajouter ({selectedAddable.length})
-              </Button>
+              <div className="flex items-center gap-2">
+                <Button type="button" variant="ghost" size="sm" onClick={close} className="gap-1.5">
+                  <X className="h-4 w-4" />
+                  Fermer
+                </Button>
+                <Button
+                  type="button"
+                  size="sm"
+                  onClick={() => void handleAddSelection()}
+                  disabled={selectedAddable.length === 0 || isPending}
+                  className="gap-1.5"
+                >
+                  <Plus className="h-4 w-4" />
+                  Ajouter ({selectedAddable.length})
+                </Button>
+              </div>
             </div>
 
             <div>
@@ -223,7 +296,7 @@ export function UserClubsSearchPanel({
           {truncated && (
             <p className="text-xs text-muted-foreground italic">
               Affichage limité aux {RESULTS_LIMIT} premiers résultats sur {filteredResults.length}.
-              Affine les filtres pour réduire la liste.
+              Affinez les filtres pour réduire la liste.
             </p>
           )}
         </>

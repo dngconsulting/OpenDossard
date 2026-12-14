@@ -12,6 +12,7 @@ import { RaceEntity } from '../races/entities/race.entity';
 import { CompetitionEntity } from '../competitions/entities/competition.entity';
 import { AuthModule } from '../auth/auth.module';
 import { ChallengeArchiveRiderEntity } from '../challenges/entities/challenge-archive-rider.entity';
+import { HelloAssoPaymentEntity } from '../helloasso/entities/helloasso-payment.entity';
 
 @Module({
   imports: [
@@ -21,6 +22,7 @@ import { ChallengeArchiveRiderEntity } from '../challenges/entities/challenge-ar
       RaceEntity,
       ChallengeArchiveRiderEntity,
       CompetitionEntity,
+      HelloAssoPaymentEntity,
     ]),
     AuthModule,
     MulterModule.register({

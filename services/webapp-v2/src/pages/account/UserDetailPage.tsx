@@ -2,11 +2,14 @@ import { ArrowLeft, ChevronRight, Loader2, Save } from 'lucide-react';
 import { useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 
+import { LinkExistingAccount } from '@/components/forms/new-account/LinkExistingAccount';
+import { NewAccountEmailStep } from '@/components/forms/new-account/NewAccountEmailStep';
 import { UserForm } from '@/components/forms/UserForm';
 import Layout from '@/components/layout/Layout';
 import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
 import { useUser } from '@/hooks/useUsers';
+import { useUserManagement } from '@/utils/user-management';
 
 export default function UserDetailPage() {
   const { id } = useParams<{ id: string }>();
@@ -16,8 +19,21 @@ export default function UserDetailPage() {
 
   const { data: user, isLoading } = useUser(userId);
   const [isPending, setIsPending] = useState(false);
+  const { scope } = useUserManagement();
+  // Ajout par un délégué : l'adresse d'abord, puis création ou rattachement
+  // selon ce que l'API en dit. `email` est conservé pour revenir la corriger.
+  const [newAccount, setNewAccount] = useState<{
+    email: string;
+    status: 'new' | 'linkable' | null;
+  }>({ email: '', status: null });
+  const delegateCreating = isCreating && !!scope;
+  const goBackToList = () => navigate('/users?tab=opendossard');
+  const changeEmail = () => setNewAccount(current => ({ ...current, status: null }));
 
-  const toolbarRight = (
+  // Compte mixte vu par un délégué : profil en lecture seule, rien à enregistrer.
+  const hideSave =
+    user?.management === 'clubs' || (delegateCreating && newAccount.status !== 'new');
+  const toolbarRight = hideSave ? undefined : (
     <Button type="submit" form="user-form" size="sm" disabled={isPending}>
       {isPending ? <Loader2 className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />}
       {isPending ? 'Enregistrement...' : 'Enregistrer'}
@@ -63,13 +79,31 @@ export default function UserDetailPage() {
 
   return (
     <Layout title={breadcrumb} toolbarLeft={toolbarLeft} toolbar={toolbarRight}>
-      <UserForm
-        user={user}
-        isCreating={isCreating}
-        onSuccess={() => navigate('/users?tab=opendossard')}
-        formId="user-form"
-        onPendingChange={setIsPending}
-      />
+      {delegateCreating && newAccount.status === null ? (
+        <NewAccountEmailStep
+          initialEmail={newAccount.email}
+          onResolved={(email, status) => setNewAccount({ email, status })}
+        />
+      ) : delegateCreating && newAccount.status === 'linkable' ? (
+        <LinkExistingAccount
+          email={newAccount.email}
+          scope={scope}
+          onChangeEmail={changeEmail}
+          onSuccess={goBackToList}
+        />
+      ) : (
+        <UserForm
+          // Création puis fiche du compte créé : même composant, le formulaire repart du compte chargé.
+          key={user?.id ?? 'new'}
+          user={user}
+          isCreating={isCreating}
+          onCreated={created => navigate(`/user/${created.id}`, { replace: true })}
+          formId="user-form"
+          onPendingChange={setIsPending}
+          lockedEmail={delegateCreating ? newAccount.email : undefined}
+          onChangeEmail={changeEmail}
+        />
+      )}
     </Layout>
   );
 }

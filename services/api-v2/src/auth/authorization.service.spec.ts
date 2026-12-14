@@ -9,6 +9,7 @@ import { Federation, Role } from '../common/enums';
 import { UserEntity } from '../users/entities/user.entity';
 import { AuthorizationService } from './authorization.service';
 import { UserClubEntity } from './entities/user-club.entity';
+import { UserDelegationEntity } from './entities/user-delegation.entity';
 import { AuthenticatedUser } from './types/authenticated-user';
 
 describe('AuthorizationService', () => {
@@ -16,6 +17,7 @@ describe('AuthorizationService', () => {
   let repo: jest.Mocked<Repository<UserClubEntity>>;
   let clubRepo: jest.Mocked<Repository<ClubEntity>>;
   let userRepo: jest.Mocked<Repository<UserEntity>>;
+  let delegationRepo: jest.Mocked<Repository<UserDelegationEntity>>;
 
   const ADMIN_USER: AuthenticatedUser = { id: 1, email: 'admin@x', roles: [Role.ADMIN] };
   const ORGA_USER: AuthenticatedUser = { id: 2, email: 'orga@x', roles: [Role.ORGANISATEUR] };
@@ -43,6 +45,12 @@ describe('AuthorizationService', () => {
             findOne: jest.fn().mockResolvedValue(null),
           },
         },
+        {
+          provide: getRepositoryToken(UserDelegationEntity),
+          useValue: {
+            find: jest.fn().mockResolvedValue([]),
+          },
+        },
       ],
     }).compile();
 
@@ -50,6 +58,7 @@ describe('AuthorizationService', () => {
     repo = module.get(getRepositoryToken(UserClubEntity));
     clubRepo = module.get(getRepositoryToken(ClubEntity));
     userRepo = module.get(getRepositoryToken(UserEntity));
+    delegationRepo = module.get(getRepositoryToken(UserDelegationEntity));
   });
 
   describe('assertFederationAccess', () => {
@@ -216,6 +225,68 @@ describe('AuthorizationService', () => {
         scope: 'SCOPED',
         clubIds: [10, 11],
       });
+    });
+  });
+
+  describe('accès aux clubs par délégation', () => {
+    const UFOLEP_31 = [{ userId: 2, fede: Federation.UFOLEP, depts: ['31'] }];
+
+    it('assertClubAccess accepte un club du périmètre, sans lien direct', async () => {
+      repo.findOne.mockResolvedValue(null);
+      clubRepo.findOne.mockResolvedValue({
+        id: 10,
+        longName: 'Club',
+        fede: Federation.UFOLEP,
+        dept: '31',
+      } as ClubEntity);
+      delegationRepo.find.mockResolvedValue(UFOLEP_31);
+      await expect(service.assertClubAccess(ORGA_USER, 10)).resolves.toBeUndefined();
+    });
+
+    it('assertClubAccess refuse un club hors périmètre', async () => {
+      repo.findOne.mockResolvedValue(null);
+      clubRepo.findOne.mockResolvedValue({
+        id: 11,
+        longName: 'Club',
+        fede: Federation.UFOLEP,
+        dept: '33',
+      } as ClubEntity);
+      delegationRepo.find.mockResolvedValue(UFOLEP_31);
+      await expect(service.assertClubAccess(ORGA_USER, 11)).rejects.toBeInstanceOf(
+        ForbiddenException,
+      );
+    });
+  });
+
+  describe('getUserManagementScope', () => {
+    const SUPER_ADMIN_USER: AuthenticatedUser = {
+      id: 1,
+      email: 'admin@x',
+      roles: [Role.ADMIN, Role.SUPER_ADMIN],
+    };
+
+    it("renvoie 'ALL' pour un super admin, sans lire les délégations", async () => {
+      await expect(service.getUserManagementScope(SUPER_ADMIN_USER)).resolves.toBe('ALL');
+      expect(delegationRepo.find).not.toHaveBeenCalled();
+    });
+
+    it('renvoie les délégations lues en base pour un délégué', async () => {
+      delegationRepo.find.mockResolvedValue([
+        { userId: 2, fede: Federation.UFOLEP, depts: ['31'] },
+      ]);
+      await expect(service.getUserManagementScope(ORGA_USER)).resolves.toEqual([
+        { fede: Federation.UFOLEP, depts: ['31'] },
+      ]);
+    });
+
+    it('refuse un admin ou un organisateur sans délégation', async () => {
+      delegationRepo.find.mockResolvedValue([]);
+      await expect(service.getUserManagementScope(ADMIN_USER)).rejects.toBeInstanceOf(
+        ForbiddenException,
+      );
+      await expect(service.getUserManagementScope(ORGA_USER)).rejects.toBeInstanceOf(
+        ForbiddenException,
+      );
     });
   });
 });

@@ -1,5 +1,5 @@
 import { zodResolver } from '@hookform/resolvers/zod';
-import { Building2 } from 'lucide-react';
+import { Building2, Lock } from 'lucide-react';
 import { useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { showSuccessToast } from '@/utils/error-handler/error-handler';
@@ -16,7 +16,15 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog';
-import { FieldGroup, FieldSet, StringField, SelectField, ComboboxField } from '@/components/ui/field';
+import {
+  ComboboxField,
+  Field,
+  FieldGroup,
+  FieldLabel,
+  FieldSet,
+  SelectField,
+  StringField,
+} from '@/components/ui/field';
 import { Form } from '@/components/ui/form';
 import { useCreateClub, useUpdateClub } from '@/hooks/useClubs';
 import { FEDERATION_OPTIONS } from '@/types/api';
@@ -43,9 +51,22 @@ type ClubFormProps = {
   onPendingChange?: (isPending: boolean) => void;
   /** Mode lecture seule (cascade `disabled` via `<fieldset>`). */
   readOnly?: boolean;
+  /**
+   * Le département ne peut pas être changé par ce compte : il décide de quel
+   * délégué gère le club (l'API le refuserait de toute façon).
+   */
+  deptLocked?: boolean;
 };
 
-export const ClubForm = ({ club, isCreating, onSuccess, formId, onPendingChange, readOnly = false }: ClubFormProps) => {
+export const ClubForm = ({
+  club,
+  isCreating,
+  onSuccess,
+  formId,
+  onPendingChange,
+  readOnly = false,
+  deptLocked = false,
+}: ClubFormProps) => {
   const createClub = useCreateClub();
   const updateClub = useUpdateClub();
   const { data: departments, isLoading: isLoadingDepartments } = useDepartments();
@@ -172,6 +193,7 @@ export const ClubForm = ({ club, isCreating, onSuccess, formId, onPendingChange,
                       label="Département"
                       options={departments?.map(d => ({ value: d.code, label: `${d.code} - ${d.name}` })) ?? []}
                       isLoading={isLoadingDepartments}
+                      disabled={deptLocked}
                       required
                     />
                     {isCreating ? (
@@ -183,12 +205,26 @@ export const ClubForm = ({ club, isCreating, onSuccess, formId, onPendingChange,
                         required
                       />
                     ) : (
-                      <div className="text-sm flex items-center pt-7">
-                        <span className="text-muted-foreground">Fédération :</span>{' '}
-                        <span className="font-medium ml-1">{club?.fede || '—'}</span>
-                      </div>
+                      // Même structure qu'un champ (libellé + valeur à hauteur de champ) :
+                      // la fédération reste alignée sur le département.
+                      <Field>
+                        <FieldLabel>Fédération</FieldLabel>
+                        <div className="flex h-9 items-center text-sm font-medium">
+                          {club?.fede || '—'}
+                        </div>
+                      </Field>
                     )}
                   </div>
+                  {/* Hors de la grille : l'explication ne décale ni le champ ni la fédération. */}
+                  {deptLocked && !readOnly && (
+                    <div className="flex items-start gap-2 rounded-md bg-amber-100 p-3 text-sm text-amber-900 dark:bg-amber-950/40 dark:text-amber-100">
+                      <Lock className="mt-0.5 h-4 w-4 shrink-0" aria-hidden />
+                      <p>
+                        <strong>Département verrouillé.</strong> Ce club a plusieurs gestionnaires :
+                        seul un administrateur ou son délégué peut changer son département.
+                      </p>
+                    </div>
+                  )}
                 </FieldSet>
               </FieldGroup>
             </CardContent>

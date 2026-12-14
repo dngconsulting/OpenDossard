@@ -1,3 +1,5 @@
+import type { UserDelegation } from '@/types/users';
+
 const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || 'http://localhost:3001/api/v2';
 
 export interface LoginRequest {
@@ -20,6 +22,8 @@ export interface UserProfile {
   roles: string[];
   /** Fédérations de rattachement. Liste vide = aucune restriction. */
   federations?: string[];
+  /** Non vide = compte délégué : il gère les comptes des clubs de ce périmètre. */
+  delegations?: UserDelegation[];
 }
 
 export interface UpdateProfileRequest {
@@ -158,6 +162,8 @@ export const authApi = {
       headers: {
         Authorization: `Bearer ${accessToken}`,
       },
+      // La page est rechargée juste après la déconnexion : l'appel doit lui survivre.
+      keepalive: true,
     }).catch(() => {
       // Ignore logout errors - we clear local state anyway
     });

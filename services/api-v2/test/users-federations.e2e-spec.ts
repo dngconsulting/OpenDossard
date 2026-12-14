@@ -2,6 +2,8 @@ import * as request from 'supertest';
 import { DataSource } from 'typeorm';
 
 import { getApp, getAuthHelper, getSeedHelper } from './setup-e2e';
+import { ClubEntity } from '../src/clubs/entities/club.entity';
+import { Federation } from '../src/common/enums';
 import { AddUserFederations1794000000000 } from '../src/migrations/1794000000000-AddUserFederations';
 import { UserResponseDto } from '../src/users/dto/user-response.dto';
 
@@ -29,6 +31,141 @@ describe('Users — fédérations (e2e)', () => {
 
   afterEach(async () => {
     await getSeedHelper().cleanUsers();
+    await getSeedHelper().cleanUserClubs();
+    await getSeedHelper().cleanClubs();
+  });
+
+  describe('clubs rattachés', () => {
+    let ufolep: ClubEntity;
+    let fsgt: ClubEntity;
+
+    const putClubs = (id: number, clubIds: number[]) =>
+      request(getApp().getHttpServer())
+        .put(`${API}/${id}/clubs`)
+        .set('Authorization', `Bearer ${superAdminToken}`)
+        .send({ clubIds });
+
+    beforeEach(async () => {
+      const repo = getApp().get(DataSource).getRepository(ClubEntity);
+      const make = (shortName: string, fede: Federation) =>
+        repo.save(repo.create({ shortName, longName: `Club ${shortName}`, fede, dept: '31' }));
+      ufolep = await make('UFO', Federation.UFOLEP);
+      fsgt = await make('FSG', Federation.FSGT);
+    });
+
+    it('refuse (409) un club d’une autre fédération que celles du compte', async () => {
+      const created = await post({
+        email: 'clubs-ufolep@test.com',
+        roles: ['ORGANISATEUR'],
+        federations: ['UFOLEP'],
+      }).expect(201);
+      const { id } = created.body as UserResponseDto;
+
+      const res = await putClubs(id, [ufolep.id, fsgt.id]).expect(409);
+      expect(JSON.stringify(res.body)).toContain('Club FSG');
+
+      // Rien n'a été rattaché, pas même le club valide.
+      const linked = await request(getApp().getHttpServer())
+        .get(`${API}/${id}/clubs`)
+        .set('Authorization', `Bearer ${superAdminToken}`)
+        .expect(200);
+      expect(linked.body).toEqual([]);
+
+      await putClubs(id, [ufolep.id]).expect(200);
+    });
+
+    it('un compte sans fédération reçoit des clubs de toutes les fédérations', async () => {
+      const created = await post({ email: 'clubs-libre@test.com', roles: ['ORGANISATEUR'] }).expect(
+        201,
+      );
+      await putClubs((created.body as UserResponseDto).id, [ufolep.id, fsgt.id]).expect(200);
+    });
+
+    const getClubIds = async (id: number): Promise<number[]> => {
+      const res = await request(getApp().getHttpServer())
+        .get(`${API}/${id}/clubs`)
+        .set('Authorization', `Bearer ${superAdminToken}`)
+        .expect(200);
+      return (res.body as ClubEntity[]).map(c => c.id).sort((x, y) => x - y);
+    };
+
+    it('limiter à UFOLEP un compte « toutes fédérations » lui retire ses clubs FSGT', async () => {
+      const created = await post({ email: 'clubs-avant@test.com', roles: ['ORGANISATEUR'] }).expect(
+        201,
+      );
+      const { id } = created.body as UserResponseDto;
+      await putClubs(id, [fsgt.id, ufolep.id]).expect(200);
+
+      await patch(id, { federations: ['UFOLEP'] }).expect(200);
+
+      expect(await getClubIds(id)).toEqual([ufolep.id]);
+      // Le club retiré ne peut plus revenir.
+      await putClubs(id, [ufolep.id, fsgt.id]).expect(409);
+    });
+
+    it('retirer une fédération du compte lui retire les clubs de cette fédération', async () => {
+      const created = await post({
+        email: 'clubs-deux-fedes@test.com',
+        roles: ['ORGANISATEUR'],
+        federations: ['FSGT', 'UFOLEP'],
+      }).expect(201);
+      const { id } = created.body as UserResponseDto;
+      await putClubs(id, [fsgt.id, ufolep.id]).expect(200);
+
+      await patch(id, { federations: ['FSGT'] }).expect(200);
+
+      expect(await getClubIds(id)).toEqual([fsgt.id]);
+    });
+
+    it('compte « toutes » → FSGT + UFOLEP puis délégué FSGT : garde ses clubs des deux fédérations', async () => {
+      const created = await post({
+        email: 'clubs-delegue@test.com',
+        roles: ['ORGANISATEUR'],
+      }).expect(201);
+      const { id } = created.body as UserResponseDto;
+      await putClubs(id, [fsgt.id, ufolep.id]).expect(200);
+
+      // Ce que fait « Enregistrer » : les fédérations d'abord, les délégations ensuite.
+      await patch(id, { federations: ['FSGT', 'UFOLEP'] }).expect(200);
+      const delegations = await request(getApp().getHttpServer())
+        .put(`${API}/${id}/delegations`)
+        .set('Authorization', `Bearer ${superAdminToken}`)
+        .send({ delegations: [{ fede: 'FSGT', depts: ['31'] }] })
+        .expect(200);
+
+      expect(delegations.body).toEqual([{ fede: 'FSGT', depts: ['31'] }]);
+      expect(await getClubIds(id)).toEqual([fsgt.id, ufolep.id].sort((x, y) => x - y));
+    });
+
+    it('ajouter une fédération, ou revenir à « toutes », ne retire aucun club', async () => {
+      const created = await post({
+        email: 'clubs-ajout-fede@test.com',
+        roles: ['ORGANISATEUR'],
+        federations: ['FSGT'],
+      }).expect(201);
+      const { id } = created.body as UserResponseDto;
+      await putClubs(id, [fsgt.id]).expect(200);
+
+      await patch(id, { federations: ['FSGT', 'UFOLEP'] }).expect(200);
+      expect(await getClubIds(id)).toEqual([fsgt.id]);
+
+      await patch(id, { federations: [] }).expect(200);
+      expect(await getClubIds(id)).toEqual([fsgt.id]);
+    });
+
+    it('modifier le profil sans toucher aux fédérations ne retire aucun club', async () => {
+      const created = await post({
+        email: 'clubs-profil@test.com',
+        roles: ['ORGANISATEUR'],
+        federations: ['FSGT'],
+      }).expect(201);
+      const { id } = created.body as UserResponseDto;
+      await putClubs(id, [fsgt.id]).expect(200);
+
+      await patch(id, { firstName: 'Autre' }).expect(200);
+
+      expect(await getClubIds(id)).toEqual([fsgt.id]);
+    });
   });
 
   it('crée un user avec ses fédérations et les relit', async () => {

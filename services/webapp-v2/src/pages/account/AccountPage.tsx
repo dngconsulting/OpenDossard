@@ -1,10 +1,11 @@
 import { zodResolver } from '@hookform/resolvers/zod';
-import { Building2, Key, KeyRound, Loader2, Mail, Phone, Save, Shield, User } from 'lucide-react';
+import { Building2, Flag, Key, KeyRound, Loader2, Mail, Phone, Save, Shield, User } from 'lucide-react';
 import { useMemo } from 'react';
 import { useForm } from 'react-hook-form';
 import { z } from 'zod';
 
 import { authApi } from '@/api/auth.api';
+import { DelegatedClubsNote } from '@/components/forms/user-clubs/DelegatedClubsNote';
 import { LinkedClubsList } from '@/components/forms/user-clubs/LinkedClubsList';
 import Layout from '@/components/layout/Layout.tsx';
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar.tsx';
@@ -20,6 +21,8 @@ import { useDepartments } from '@/hooks/useDepartments';
 import { useUserClubs } from '@/hooks/useUsers';
 import useUserStore from '@/store/UserStore.ts';
 import { showErrorToast, showSuccessToast } from '@/utils/error-handler/error-handler';
+
+import { AccountDelegations } from './AccountDelegations';
 
 const accountSchema = z
   .object({
@@ -79,6 +82,8 @@ export default function AccountPage() {
 
   const initials = `${user!.firstName?.[0] || ''}${user!.lastName?.[0] || ''}`.toUpperCase();
   const fullName = `${user!.firstName} ${user!.lastName}`;
+  // Liste vide = compte sans restriction de fédération.
+  const federations = user!.federations ?? [];
 
   // Affichage des clubs gérés réservé aux ORGANISATEUR. ADMIN gère via la page
   // d'édition d'un user dans `/users/:id`. MOBILE n'a pas de scope club.
@@ -157,6 +162,7 @@ export default function AccountPage() {
                       </Badge>
                     )}
                   </div>
+                  <AccountDelegations delegations={user!.delegations ?? []} deptNameByCode={deptNameByCode} />
                 </div>
               </div>
             </CardHeader>
@@ -174,6 +180,26 @@ export default function AccountPage() {
                       <div className="flex-1 min-w-0">
                         <p className="text-sm font-medium">Email</p>
                         <p className="font-medium truncate mt-2">{user!.email}</p>
+                      </div>
+                    </div>
+
+                    <div className="flex items-start gap-4">
+                      <div className="flex items-center justify-center h-10 w-10 rounded-full bg-primary/10 mt-6 shrink-0">
+                        <Flag className="h-5 w-5 text-primary" />
+                      </div>
+                      <div className="flex-1 min-w-0">
+                        <p className="text-sm font-medium">{federations.length > 1 ? 'Fédérations' : 'Fédération'}</p>
+                        {federations.length > 0 ? (
+                          <div className="flex flex-wrap gap-2 mt-2">
+                            {federations.map(fede => (
+                              <Badge key={fede} variant="secondary">
+                                {fede}
+                              </Badge>
+                            ))}
+                          </div>
+                        ) : (
+                          <p className="font-medium mt-2">Toutes les fédérations</p>
+                        )}
                       </div>
                     </div>
 
@@ -276,20 +302,24 @@ export default function AccountPage() {
               <CardHeader className="pb-0">
                 <CardTitle className="flex items-center gap-2 text-base">
                   <Building2 className="h-4 w-4 text-primary" />
-                  Mes clubs gérés
+                  Les clubs que je gère
                 </CardTitle>
               </CardHeader>
               <CardContent className="pt-4">
-                <p className="text-xs text-muted-foreground mb-4">
+                <p className="text-sm text-muted-foreground mb-4">
                   Liste des clubs sur lesquels vous avez les droits d&apos;organisateur.
                   Pour ajouter ou retirer un club, contactez un administrateur.
                 </p>
+                <div className="mb-4">
+                  <DelegatedClubsNote delegations={user?.delegations ?? []} ownAccount />
+                </div>
                 <LinkedClubsList
                   linkedClubs={userClubsQuery.data ?? []}
                   deptNameByCode={deptNameByCode}
                   isLoading={userClubsQuery.isLoading}
                   readOnly
-                  title="Clubs gérés"
+                  title={null}
+                  getClubHref={club => `/club/${club.id}`}
                   emptyMessage="Vous n'êtes rattaché à aucun club. Contactez un administrateur si c'est une erreur."
                 />
               </CardContent>

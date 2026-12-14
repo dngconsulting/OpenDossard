@@ -243,7 +243,7 @@ export default function CompetitionDetailPage() {
         'Le formulaire contient des erreurs',
         messages.length > 0
           ? messages.join('\n')
-          : 'Vérifie les champs surlignés en rouge.',
+          : 'Vérifiez les champs surlignés en rouge.',
       );
       // Conservé pour le debug en dev : la structure complète est plus
       // riche que le toast (ref, type, path).

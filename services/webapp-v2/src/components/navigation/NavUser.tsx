@@ -1,5 +1,5 @@
 import { User, LogOut, Moon, Sun, Monitor, ChevronUp } from 'lucide-react';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link } from 'react-router-dom';
 
 import { useTheme } from '@/components/theme-provider';
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
@@ -23,23 +23,27 @@ import {
 } from '@/components/ui/sidebar';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import useUserStore from '@/store/UserStore.ts';
+import { profileLabel } from '@/utils/user-management';
 
 export function NavUser() {
-  const navigate = useNavigate();
   const { isMobile, state } = useSidebar();
   const isCollapsed = state === 'collapsed';
   const { logout, user } = useUserStore();
   const { theme, setTheme } = useTheme();
+  const profile = profileLabel(user);
 
   const handleLogout = () => {
     logout();
-    navigate('/login', { replace: true });
+    // Rechargement complet vers la page de connexion : rien de ce que ce compte
+    // a chargé (cache, états d'écran) ne reste en mémoire pour le suivant, et on
+    // ne revient pas sur la page qu'il consultait.
+    window.location.replace('/login');
   };
 
   const menuButton = (
     <SidebarMenuButton
       size="lg"
-      className={`data-[state=open]:bg-sidebar-accent data-[state=open]:text-sidebar-accent-foreground hover:cursor-pointer sidebar-card ${isCollapsed ? '!p-2 justify-center' : '!p-3'}`}
+      className={`data-[state=open]:bg-sidebar-accent data-[state=open]:text-sidebar-accent-foreground hover:cursor-pointer sidebar-card ${isCollapsed ? '!p-2 justify-center' : '!h-auto !p-3'}`}
     >
       <Avatar
         className={`rounded-lg ring-2 ring-sidebar-primary/30 shrink-0 ${isCollapsed ? 'h-8 w-8' : 'h-9 w-9'}`}
@@ -56,6 +60,9 @@ export function NavUser() {
               {user!.firstName} {user!.lastName}
             </span>
             <span className="truncate text-xs text-sidebar-muted">{user!.email}</span>
+            {profile && (
+              <span className="truncate text-xs font-medium text-sidebar-primary">{profile}</span>
+            )}
           </div>
           <ChevronUp className="ml-auto h-4 w-4 text-sidebar-muted transition-transform group-data-[state=open]:rotate-180" />
         </>
@@ -100,6 +107,9 @@ export function NavUser() {
                     {user!.firstName} {user!.lastName}
                   </span>
                   <span className="truncate text-xs text-muted-foreground">{user!.email}</span>
+                  {profile && (
+                    <span className="truncate text-xs font-medium text-primary">{profile}</span>
+                  )}
                 </div>
               </div>
             </DropdownMenuLabel>

@@ -252,7 +252,7 @@ export class HelloAssoDetailsService {
         `upsertLink REJECTED: clubId=${input.clubId} déjà lié à slug=${result.conflictSlug}, tentative vers slug=${input.organizationSlug} par user=${input.linkedByUserId}`,
       );
       throw new ConflictException(
-        `Ce club est déjà lié à une autre organisation HelloAsso (${result.conflictSlug}). Délie d'abord la liaison existante avant de re-lier à une orga différente.`,
+        `Ce club est déjà lié à une autre organisation HelloAsso (${result.conflictSlug}). Déliez d'abord la liaison existante avant de re-lier à une orga différente.`,
       );
     }
     this.logger.log(

@@ -1,7 +1,9 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 
+import { DelegationScope } from '../../auth/types/user-management-scope';
 import { Federation } from '../../common/enums';
 import { UserEntity } from '../entities/user.entity';
+import { ManagementLevel } from '../user-management.policy';
 
 /**
  * Utilisateur tel qu'exposé par `/users`. Liste blanche explicite : un champ
@@ -23,9 +25,22 @@ export class UserResponseDto {
   @ApiPropertyOptional() lastLoginAt?: Date | null;
   @ApiPropertyOptional() creationTime?: string | null;
   @ApiPropertyOptional() lastSignInTime?: string | null;
+  @ApiPropertyOptional({
+    description: 'Périmètres de délégation du compte (renseigné pour un super admin).',
+  })
+  delegations?: DelegationScope[];
+  @ApiPropertyOptional({
+    enum: ['full', 'clubs'],
+    description:
+      'Renseigné pour un délégué : `full` = gestion complète, `clubs` = rattachements de son périmètre seulement.',
+  })
+  management?: ManagementLevel;
 }
 
-export function toUserResponse(user: UserEntity): UserResponseDto {
+/** Champs calculés, hors entité, ajoutés à la réponse. */
+export type UserResponseExtras = Pick<UserResponseDto, 'delegations' | 'management'>;
+
+export function toUserResponse(user: UserEntity, extras: UserResponseExtras = {}): UserResponseDto {
   return {
     id: user.id,
     firstName: user.firstName,
@@ -41,5 +56,21 @@ export function toUserResponse(user: UserEntity): UserResponseDto {
     lastLoginAt: user.lastLoginAt,
     creationTime: user.creationTime,
     lastSignInTime: user.lastSignInTime,
+    ...extras,
+  };
+}
+
+/**
+ * Réponse destinée à un délégué : du compte, il ne connaît que les
+ * fédérations qu'il a lui-même en délégation.
+ */
+export function toDelegateUserResponse(
+  user: UserEntity,
+  scope: DelegationScope[],
+  extras: UserResponseExtras = {},
+): UserResponseDto {
+  return {
+    ...toUserResponse(user, extras),
+    federations: (user.federations ?? []).filter(f => scope.some(d => d.fede === f)),
   };
 }

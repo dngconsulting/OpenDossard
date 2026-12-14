@@ -4,6 +4,10 @@ import { DataSource } from 'typeorm';
 
 import { getApp, getAuthHelper, getSeedHelper } from './setup-e2e';
 import { ChallengeArchiveRiderEntity } from '../src/challenges/entities/challenge-archive-rider.entity';
+import {
+  HelloAssoPaymentEntity,
+  HelloAssoPaymentStatus,
+} from '../src/helloasso/entities/helloasso-payment.entity';
 import { LicenceEntity } from '../src/licences/entities/licence.entity';
 
 interface PaginatedResponse<T> {
@@ -664,6 +668,30 @@ describe('Licences (e2e)', () => {
         .expect(409);
 
       await getSeedHelper().cleanChallenges();
+    });
+
+    it('refuse (409) la suppression d’une licence qui a un paiement HelloAsso, même sans engagement', async () => {
+      const [licence] = await getSeedHelper().seedLicences();
+      const [competition] = await getSeedHelper().seedCompetitions();
+      const paymentRepo = getApp().get(DataSource).getRepository(HelloAssoPaymentEntity);
+      await paymentRepo.save(
+        paymentRepo.create({
+          competitionId: competition.id,
+          licenceId: licence.id,
+          status: HelloAssoPaymentStatus.REFUSED,
+          tarifId: 'Adulte',
+          amountCents: 1000,
+        }),
+      );
+
+      const res = await request(getApp().getHttpServer())
+        .delete(`${API}/${licence.id}`)
+        .set('Authorization', `Bearer ${adminToken}`)
+        .expect(409);
+
+      expect((res.body as { message: string }).message).toContain('paiement HelloAsso');
+
+      await getSeedHelper().cleanCompetitions();
     });
 
     it('should return 404 for non-existent licence', async () => {

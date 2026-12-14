@@ -1,7 +1,12 @@
-import { ConflictException, Injectable, Logger, NotFoundException } from '@nestjs/common';
+import {
+  BadRequestException,
+  ConflictException,
+  Injectable,
+  Logger,
+  NotFoundException,
+} from '@nestjs/common';
 import { InjectDataSource, InjectRepository } from '@nestjs/typeorm';
-import { DataSource, Repository, SelectQueryBuilder } from 'typeorm';
-import { QueryDeepPartialEntity } from 'typeorm/query-builder/QueryPartialEntity';
+import { DataSource, Repository } from 'typeorm';
 import { ClubEntity } from './entities/club.entity';
 import { LicenceEntity } from '../licences/entities/licence.entity';
 import { RaceEntity } from '../races/entities/race.entity';
@@ -9,32 +14,25 @@ import { CompetitionEntity } from '../competitions/entities/competition.entity';
 import { HelloAssoDetailsEntity } from '../helloasso/entities/helloasso-details.entity';
 import { UserClubEntity } from '../auth/entities/user-club.entity';
 import { AuthenticatedUser } from '../auth/types/authenticated-user';
+import { isDeptCode } from '../common/dept-code';
 import { Federation, Role } from '../common/enums';
 import { PaginatedResponseDto } from '../common/dto/pagination.dto';
 import { FilterClubDto } from './dto/filter-club.dto';
+import { ClubManagerDto } from './dto/club-manager.dto';
 import { UpdateClubDto } from './dto/update-club.dto';
-
-/** Colonnes brutes de la liste paginée (`club_id` = alias TypeORM de `club.id`). */
-interface ClubListRawRow {
-  club_id: number;
-  ha_linked_at: Date | null;
-  ha_expires_at: Date | null;
-  ha_cash_in_compliant: boolean | null;
-  organizer: boolean;
-}
-
-const toIso = (value: Date | null | undefined): string | null =>
-  value ? value.toISOString() : null;
-
-/**
- * Nom de club normalisé en SQL, pour la détection de doublons : minuscules,
- * sans accents, toute suite de caractères non alphanumériques (tiret,
- * apostrophe, point, espaces multiples) réduite à un espace.
- * « Saint-Juéry  O.C. » → « saint juery o c ».
- * À garder aligné avec `normalizeClubName` (webapp-v2/src/utils/club-name.ts).
- */
-const normalizedClubName = (expr: string): string =>
-  `TRIM(REGEXP_REPLACE(LOWER(unaccent(${expr})), '[^a-z0-9]+', ' ', 'g'))`;
+import {
+  ClubListRawRow,
+  addClubListComputedColumns,
+  buildFilteredClubsQuery,
+  fillClubListComputedFields,
+  normalizedClubName,
+} from './clubs-list.query';
+import { findClubManagers } from './clubs-managers.query';
+import {
+  ClubReferenceRepositories,
+  countClubReferences,
+  propagateClubName,
+} from './clubs-references';
 
 @Injectable()
 export class ClubsService {
@@ -54,6 +52,14 @@ export class ClubsService {
     @InjectDataSource()
     private readonly dataSource: DataSource,
   ) {}
+
+  private get referenceRepositories(): ClubReferenceRepositories {
+    return {
+      raceRepository: this.raceRepository,
+      licenceRepository: this.licenceRepository,
+      competitionRepository: this.competitionRepository,
+    };
+  }
 
   /**
    * Refuse toute édition/suppression d'un club qui possède une liaison HelloAsso.
@@ -136,135 +142,22 @@ export class ClubsService {
 
   async findAllPaginated(filterDto: FilterClubDto): Promise<PaginatedResponseDto<ClubEntity>> {
     const { offset = 0, limit = 20 } = filterDto;
-    const qb = this.buildFilteredQuery(filterDto);
+    const qb = buildFilteredClubsQuery(this.clubRepository, filterDto);
     // La count query réécrit de toute façon le SELECT ; l'ordre ne compte que
     // pour la lisibilité.
     const total = await qb.getCount();
 
-    // Champs calculés exposés par la liste paginée, en sous-requêtes scalaires :
-    // pas de join (voir buildFilteredQuery), une ligne raw par entité corrélée
-    // par l'id. Les sous-requêtes sur helloasso_details ne renvoient au plus
-    // qu'une ligne grâce à l'index unique sur club_id ; expiration et conformité
-    // viennent de l'orga à laquelle le club est rattaché.
-    qb.addSelect(
-      '(SELECT d.linked_at FROM helloasso_details d WHERE d.club_id = club.id)',
-      'ha_linked_at',
-    )
-      .addSelect(
-        `(SELECT o.refresh_token_expires_at FROM helloasso_details d
-           JOIN helloasso_organization o ON o.id = d.organization_id
-           WHERE d.club_id = club.id)`,
-        'ha_expires_at',
-      )
-      .addSelect(
-        `(SELECT o.is_cash_in_compliant FROM helloasso_details d
-           JOIN helloasso_organization o ON o.id = d.organization_id
-           WHERE d.club_id = club.id)`,
-        'ha_cash_in_compliant',
-      )
-      .addSelect('EXISTS (SELECT 1 FROM competition c WHERE c.club_id = club.id)', 'organizer')
-      .skip(offset)
-      .take(limit);
+    addClubListComputedColumns(qb).skip(offset).take(limit);
 
     const { entities, raw } = await qb.getRawAndEntities<ClubListRawRow>();
-    const rawById = new Map(raw.map(r => [r.club_id, r]));
-    for (const club of entities) {
-      const r = rawById.get(club.id);
-      club.helloAssoLinkedAt = toIso(r?.ha_linked_at);
-      club.helloAssoRefreshTokenExpiresAt = toIso(r?.ha_expires_at);
-      club.helloAssoIsCashInCompliant = r?.ha_cash_in_compliant ?? null;
-      club.organizer = r?.organizer === true;
-    }
+    fillClubListComputedFields(entities, raw);
 
     return new PaginatedResponseDto(entities, total, offset, limit);
   }
 
   async findForExport(filterDto: FilterClubDto): Promise<ClubEntity[]> {
-    const qb = this.buildFilteredQuery(filterDto);
+    const qb = buildFilteredClubsQuery(this.clubRepository, filterDto);
     return qb.take(1500).getMany();
-  }
-
-  private applyFilter(
-    qb: SelectQueryBuilder<ClubEntity>,
-    field: string,
-    value: string,
-    options?: { multiValue?: boolean; cast?: string },
-  ): void {
-    const col = options?.cast ? `club.${field}::${options.cast}` : `club.${field}`;
-    if (value === '__empty__') {
-      const emptyCol = options?.cast ? `club.${field}::${options.cast}` : `club.${field}`;
-      qb.andWhere(`(${emptyCol} IS NULL OR ${emptyCol} = '')`);
-    } else if (options?.multiValue && value.includes(',')) {
-      const values = value.split(',').map(v => v.trim());
-      qb.andWhere(`${col} IN (:...${field}Array)`, { [`${field}Array`]: values });
-    } else {
-      qb.andWhere(`${col} ILIKE :${field}`, { [field]: `%${value}%` });
-    }
-  }
-
-  private buildFilteredQuery(filterDto: FilterClubDto): SelectQueryBuilder<ClubEntity> {
-    const {
-      search,
-      orderBy = 'shortName',
-      orderDirection = 'ASC',
-      shortName,
-      dept,
-      fede,
-      longName,
-      elicenceName,
-      helloAsso,
-      organizer,
-    } = filterDto;
-
-    const qb = this.clubRepository.createQueryBuilder('club');
-
-    if (search) {
-      const contains = (col: string): string =>
-        `${normalizedClubName(col)} LIKE '%' || ${normalizedClubName(':search')} || '%'`;
-      qb.andWhere(
-        `(${contains('club.short_name')} OR ${contains('club.long_name')} OR ${contains('club.elicence_name')})`,
-        { search },
-      );
-    }
-
-    // Column-level filters
-    if (shortName) this.applyFilter(qb, 'shortName', shortName);
-    if (dept) this.applyFilter(qb, 'dept', dept, { multiValue: true });
-    if (fede) this.applyFilter(qb, 'fede', fede, { multiValue: true, cast: 'text' });
-    if (longName === '__empty__') {
-      this.applyFilter(qb, 'longName', longName);
-    } else if (longName) {
-      qb.andWhere(
-        `${normalizedClubName('club.long_name')} LIKE '%' || ${normalizedClubName(':longName')} || '%'`,
-        { longName },
-      );
-    }
-    if (elicenceName) this.applyFilter(qb, 'elicenceName', elicenceName);
-
-    // Liaison HelloAsso : la ligne `helloasso_details` fait foi (expirée ou
-    // non), pas le slug de la fiche club. Postgres réécrit ces EXISTS en
-    // semi/anti-join hashés (un seul scan par table). Aucun join → la
-    // pagination skip/take reste un LIMIT/OFFSET plat (TypeORM passerait sinon
-    // en requête DISTINCT en deux temps).
-    if (helloAsso === 'linked') {
-      qb.andWhere('EXISTS (SELECT 1 FROM helloasso_details d WHERE d.club_id = club.id)');
-    } else if (helloAsso === 'unlinked') {
-      qb.andWhere('NOT EXISTS (SELECT 1 FROM helloasso_details d WHERE d.club_id = club.id)');
-    }
-    // Organisateur = au moins une épreuve rattachée, passée ou à venir.
-    if (organizer) {
-      qb.andWhere('EXISTS (SELECT 1 FROM competition c WHERE c.club_id = club.id)');
-    }
-
-    const validOrderFields = ['id', 'shortName', 'longName', 'dept', 'fede', 'elicenceName'];
-    const orderField = validOrderFields.includes(orderBy) ? orderBy : 'shortName';
-    qb.orderBy(`club.${orderField}`, orderDirection as 'ASC' | 'DESC');
-
-    if (orderField !== 'shortName') {
-      qb.addOrderBy('club.shortName', 'ASC');
-    }
-
-    return qb;
   }
 
   async findOne(id: number): Promise<ClubEntity> {
@@ -305,6 +198,11 @@ export class ClubsService {
     const { id: _id, ...data } = clubData;
     void _id;
 
+    // Le corps n'est pas un DTO validé : le format du département est contrôlé ici.
+    if (data.dept != null) {
+      this.assertDeptCode(data.dept);
+    }
+
     if (data.longName) {
       await this.assertNoDuplicateName(data.longName, data.fede);
     }
@@ -336,6 +234,28 @@ export class ClubsService {
     return saved;
   }
 
+  private assertDeptCode(dept: unknown): asserts dept is string {
+    if (!isDeptCode(dept)) {
+      throw new BadRequestException(
+        'Code de département invalide : deux ou trois chiffres, ou 2A / 2B.',
+      );
+    }
+  }
+
+  /**
+   * Gestionnaires du club : les comptes back-office qui y sont rattachés
+   * (`user_club`) et les délégués dont le périmètre le couvre
+   * (`user_delegation` : même fédération, tous départements ou le sien). Même
+   * règle que `isClubInScope`, à garder alignée. Délégués d'abord, puis par nom.
+   *
+   * Ouvert à tout Admin ou Organisateur (`@Roles` du controller), sans contrôle
+   * de périmètre : décision produit, les autorités d'un club sont joignables
+   * par tout organisateur.
+   */
+  async findManagers(id: number): Promise<ClubManagerDto[]> {
+    return findClubManagers(this.dataSource, await this.findOne(id));
+  }
+
   async update(
     id: number,
     dto: UpdateClubDto,
@@ -354,7 +274,12 @@ export class ClubsService {
     let racesUpdated: number | undefined;
     let licencesUpdated: number | undefined;
     if (dto.propagate && dto.longName && dto.longName.trim() !== club.longName.trim()) {
-      const result = await this.propagateName(club.longName, dto.longName, author);
+      const result = await propagateClubName(
+        this.referenceRepositories,
+        club.longName,
+        dto.longName,
+        author,
+      );
       racesUpdated = result.racesUpdated;
       licencesUpdated = result.licencesUpdated;
     }
@@ -362,7 +287,12 @@ export class ClubsService {
     if (dto.shortName !== undefined) club.shortName = dto.shortName;
     if (dto.longName !== undefined) club.longName = dto.longName;
     if (dto.elicenceName !== undefined) club.elicenceName = dto.elicenceName;
-    if (dto.dept !== undefined) club.dept = dto.dept;
+    // Contrôlé seulement s'il change : un club ancien au département hors
+    // format reste modifiable sur ses autres champs.
+    if (dto.dept !== undefined && dto.dept !== club.dept) {
+      this.assertDeptCode(dto.dept);
+      club.dept = dto.dept;
+    }
     if (dto.helloAssoSlug !== undefined) {
       club.helloAssoSlug = dto.helloAssoSlug?.trim() ? dto.helloAssoSlug.trim() : null;
     }
@@ -382,26 +312,7 @@ export class ClubsService {
   async countReferences(
     id: number,
   ): Promise<{ raceCount: number; licenceCount: number; competitionCount: number }> {
-    const club = await this.findOne(id);
-    const longName = club.longName.trim();
-
-    // Run all 3 independent count queries in parallel
-    const [raceCount, licenceCount, competitionCount] = await Promise.all([
-      this.raceRepository
-        .createQueryBuilder('race')
-        .where('TRIM(race.club) = :longName', { longName })
-        .getCount(),
-      this.licenceRepository
-        .createQueryBuilder('licence')
-        .where('TRIM(licence.club) = :longName', { longName })
-        .getCount(),
-      this.competitionRepository
-        .createQueryBuilder('competition')
-        .where('competition.clubId = :id', { id })
-        .getCount(),
-    ]);
-
-    return { raceCount, licenceCount, competitionCount };
+    return countClubReferences(this.referenceRepositories, await this.findOne(id));
   }
 
   async remove(id: number): Promise<void> {
@@ -421,41 +332,6 @@ export class ClubsService {
     }
 
     await this.clubRepository.remove(club);
-  }
-
-  private async propagateName(
-    oldName: string,
-    newName: string,
-    author?: string,
-  ): Promise<{ racesUpdated: number; licencesUpdated: number }> {
-    const trimmedOld = oldName.trim();
-    const trimmedNew = newName.trim();
-
-    const raceSetValues: QueryDeepPartialEntity<RaceEntity> = {
-      club: trimmedNew,
-      lastChanged: () => 'CURRENT_TIMESTAMP',
-    };
-    if (author !== undefined) {
-      raceSetValues.author = author;
-    }
-    const raceResult = await this.raceRepository
-      .createQueryBuilder()
-      .update(RaceEntity)
-      .set(raceSetValues)
-      .where('TRIM(club) = :oldName', { oldName: trimmedOld })
-      .execute();
-
-    const licenceResult = await this.licenceRepository
-      .createQueryBuilder()
-      .update(LicenceEntity)
-      .set({ club: trimmedNew })
-      .where('TRIM(club) = :oldName', { oldName: trimmedOld })
-      .execute();
-
-    return {
-      racesUpdated: raceResult.affected ?? 0,
-      licencesUpdated: licenceResult.affected ?? 0,
-    };
   }
 
   /**

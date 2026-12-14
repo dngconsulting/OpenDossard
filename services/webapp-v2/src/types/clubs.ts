@@ -30,6 +30,18 @@ export type UpdateClubInput = {
   propagate?: boolean;
 };
 
+/** Un gestionnaire du club (`GET /clubs/:id/managers`). */
+export type ClubManager = {
+  id: number;
+  firstName: string | null;
+  lastName: string | null;
+  email: string | null;
+  /** true = délégué dont le périmètre couvre le club. */
+  delegate: boolean;
+  /** true = compte rattaché directement au club. */
+  linked: boolean;
+};
+
 export type ClubReferences = {
   raceCount: number;
   licenceCount: number;

@@ -26,6 +26,7 @@ import { PaginatedResponseDto } from '../common/dto/pagination.dto';
 import { FilterClubDto } from './dto/filter-club.dto';
 import { UpdateClubDto } from './dto/update-club.dto';
 import { AccessibleClubsScopeDto } from './dto/accessible-clubs.dto';
+import { ClubManagerDto } from './dto/club-manager.dto';
 
 @ApiTags('Clubs')
 @ApiBearerAuth('JWT-auth')
@@ -105,6 +106,19 @@ export class ClubsController {
     return this.clubsService.countReferences(id);
   }
 
+  @Get(':id/managers')
+  @Roles(Role.ADMIN, Role.ORGANISATEUR)
+  @ApiOperation({
+    summary: 'Gestionnaires du club : comptes rattachés et délégués qui le couvrent',
+    description:
+      'Ouvert à tout Admin ou Organisateur, même sans droits sur le club : un organisateur doit pouvoir joindre ceux qui ont autorité sur un club. Fermé aux comptes mobiles.',
+  })
+  @ApiResponse({ status: 200, type: [ClubManagerDto] })
+  @ApiResponse({ status: 404, description: 'Club introuvable' })
+  async findManagers(@Param('id', ParseIntPipe) id: number): Promise<ClubManagerDto[]> {
+    return this.clubsService.findManagers(id);
+  }
+
   @Post()
   @Roles(Role.ADMIN, Role.ORGANISATEUR)
   @ApiOperation({ summary: 'Create a new club' })
@@ -122,8 +136,10 @@ export class ClubsController {
   @ApiResponse({ status: 200, description: 'Club updated' })
   @ApiResponse({
     status: 403,
-    description: "L'utilisateur n'est pas lié à ce club (autorisation scopée).",
+    description:
+      "L'utilisateur n'est pas lié à ce club (autorisation scopée), ou n'a pas le droit d'en changer le département (Admin, délégué couvrant l'ancien et le nouveau, ou seul compte rattaché).",
   })
+  @ApiResponse({ status: 400, description: 'Code de département invalide' })
   @ApiResponse({
     status: 409,
     description: 'Club lié à HelloAsso : délier (DELETE /helloasso/clubs/:id) avant de modifier',
@@ -134,6 +150,13 @@ export class ClubsController {
     @CurrentUser() user: AuthenticatedUser,
   ): Promise<ClubEntity> {
     await this.authorizationService.assertClubAccess(user, id);
+    // Changer le département déplace le club d'un périmètre de délégation à l'autre.
+    if (dto.dept !== undefined) {
+      const club = await this.clubsService.findOne(id);
+      if (dto.dept !== club.dept) {
+        await this.authorizationService.assertCanChangeClubDept(user, club, dto.dept);
+      }
+    }
     return this.clubsService.update(id, dto, user.email);
   }
 

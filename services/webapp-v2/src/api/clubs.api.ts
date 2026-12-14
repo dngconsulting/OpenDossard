@@ -1,4 +1,5 @@
 import type {
+  ClubManager,
   ClubType,
   ClubPaginationParams,
   ClubReferences,
@@ -47,6 +48,10 @@ export const clubsApi = {
 
   getReferences: (id: number): Promise<ClubReferences> =>
     apiClient<ClubReferences>(`/clubs/${id}/references`),
+
+  /** Comptes rattachés au club et délégués qui le couvrent. */
+  getManagers: (id: number): Promise<ClubManager[]> =>
+    apiClient<ClubManager[]>(`/clubs/${id}/managers`),
 
   create: (club: Omit<ClubType, 'id'>): Promise<ClubType> =>
     apiClient<ClubType>('/clubs', {

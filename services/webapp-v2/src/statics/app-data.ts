@@ -11,6 +11,8 @@ import {
   User2,
 } from 'lucide-react';
 
+import { canManageUsers } from '@/utils/user-management';
+
 export const appData = {
   user: {
     firstName: 'John',
@@ -55,12 +57,6 @@ export const appData = {
       icon: ListOrdered,
     },
     {
-      name: 'Utilisateurs',
-      url: '/users',
-      icon: User2,
-      requiredRoles: ['SUPER_ADMIN'],
-    },
-    {
       name: 'Statistiques',
       url: '/dashboard',
       icon: LayoutDashboard,
@@ -77,6 +73,15 @@ export const appData = {
       url: 'https://www.opendossard.com/guide/',
       icon: CircleHelp,
       external: true,
+    },
+    {
+      name: 'Utilisateurs',
+      url: '/users',
+      icon: User2,
+      // Super admin, ou délégué sur son périmètre.
+      visibleTo: canManageUsers,
+      // Réservé à quelques profils : placé en dernier, isolé par un séparateur.
+      separated: true,
     },
   ],
 };

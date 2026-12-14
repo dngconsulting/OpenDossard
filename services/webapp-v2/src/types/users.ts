@@ -11,6 +11,19 @@ export const canHaveFederations = (roles: string): boolean => {
   return !list.includes('SUPER_ADMIN') && (list.includes('ADMIN') || list.includes('ORGANISATEUR'));
 };
 
+/** Une délégation : une fédération, limitée ou non à des départements. */
+export type UserDelegation = {
+  fede: UserFederation;
+  /** Vide = toute la fédération. */
+  depts: string[];
+};
+
+/**
+ * Ce qu'un délégué peut faire sur un compte : `full` = gestion complète,
+ * `clubs` = seulement les rattachements aux clubs de son périmètre.
+ */
+export type ManagementLevel = 'full' | 'clubs';
+
 export type UserType = {
   id: number;
   email: string | null;
@@ -40,7 +53,18 @@ export type UserType = {
    */
   createdAt?: string | null;
   lastLoginAt?: string | null;
+  /** Périmètres de délégation du compte (renvoyé à un super admin). */
+  delegations?: UserDelegation[];
+  /** Niveau de gestion (renvoyé à un délégué). */
+  management?: ManagementLevel;
 };
+
+/**
+ * Ce qu'on peut faire d'une adresse avant d'ajouter un compte : en créer un
+ * (`new`), rattacher le compte existant à ses clubs (`linkable`, délégué), ou
+ * rien (`unavailable`).
+ */
+export type EmailStatus = 'new' | 'linkable' | 'unavailable';
 
 export type CreateUserInput = {
   email: string;
@@ -51,6 +75,8 @@ export type CreateUserInput = {
   roles: string;
   federations: UserFederation[];
   password: string;
+  /** Clubs à rattacher dès la création (obligatoire pour un délégué). */
+  clubIds?: number[];
 };
 
 /**

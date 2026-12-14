@@ -1,6 +1,13 @@
 import { users as initialUsers } from '@/mocks/users.mocks';
 import type { ClubType } from '@/types/clubs';
-import type { UserType, UserPaginationParams, PaginatedResponse, CreateUserInput } from '@/types/users';
+import type {
+  UserType,
+  UserPaginationParams,
+  PaginatedResponse,
+  CreateUserInput,
+  EmailStatus,
+  UserDelegation,
+} from '@/types/users';
 
 type SetUserClubsResponse = {
   clubs: ClubType[];
@@ -118,5 +125,27 @@ export const mockUsersService = {
   setClubs: async (_id: number, _clubIds: number[]): Promise<SetUserClubsResponse> => {
     await delay();
     return { clubs: [], added: [], removed: [] };
+  },
+
+  // Stubs : la délégation n'est pas simulée en mock mode.
+  getDelegations: async (_id: number): Promise<UserDelegation[]> => {
+    await delay();
+    return [];
+  },
+
+  setDelegations: async (_id: number, delegations: UserDelegation[]): Promise<UserDelegation[]> => {
+    await delay();
+    return delegations;
+  },
+
+  // Stubs : le rattachement d'un compte existant n'est pas simulé en mock mode.
+  emailStatus: async (email: string): Promise<{ status: EmailStatus }> => {
+    await delay();
+    return { status: usersData.some(u => u.email === email) ? 'unavailable' : 'new' };
+  },
+
+  linkExisting: async (_email: string, _clubIds: number[]): Promise<UserType> => {
+    await delay();
+    throw new Error('Rattachement non disponible en mode démonstration');
   },
 };

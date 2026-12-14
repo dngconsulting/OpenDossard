@@ -14,18 +14,14 @@ import {
   arrayMove,
   SortableContext,
   sortableKeyboardCoordinates,
-  useSortable,
   verticalListSortingStrategy,
 } from '@dnd-kit/sortable';
-import { CSS } from '@dnd-kit/utilities';
 import {
-  type ColumnDef,
   type ColumnFiltersState,
   type ColumnResizeMode,
   flexRender,
   getCoreRowModel,
   getFilteredRowModel,
-  type Row,
   useReactTable,
 } from '@tanstack/react-table';
 import {
@@ -36,19 +32,14 @@ import {
   ChevronRight,
   ChevronsLeft,
   ChevronsRight,
-  Edit2,
-  GripVertical,
   Search,
-  Trash2,
-  Trophy,
   X,
 } from 'lucide-react';
 import * as React from 'react';
-import { Link } from 'react-router-dom';
 
 import { Button } from '@/components/ui/button.tsx';
 import { Input } from '@/components/ui/input.tsx';
-import { MultiSelect, type MultiSelectOption } from '@/components/ui/multi-select';
+import { MultiSelect } from '@/components/ui/multi-select';
 import {
   Select,
   SelectContent,
@@ -67,206 +58,10 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table';
-import type { PaginationMeta } from '@/types/licences';
 
-interface ServerPaginationProps {
-  enabled: true;
-  meta: PaginationMeta;
-  onPageChange: (page: number) => void;
-  onPageSizeChange: (pageSize: number) => void;
-  currentPage: number;
-  totalPages: number;
-}
+import { SortableRow } from './data-table-row';
 
-interface NoPaginationProps {
-  enabled?: false;
-}
-
-type PaginationProps = ServerPaginationProps | NoPaginationProps;
-
-interface SortingProps {
-  sortColumn?: string;
-  sortDirection?: 'ASC' | 'DESC';
-  onSortChange?: (column: string, direction: 'ASC' | 'DESC') => void;
-}
-
-interface DataTableProps<TData, TValue> {
-  columns: ColumnDef<TData, TValue>[];
-  data: TData[];
-  getEditRowHref?: (row: TData) => string;
-  onEditRow?: (row: TData) => void;
-  onDeleteRow?: (row: TData) => void;
-  onOpenRow?: (row: TData) => void;
-  isLoading?: boolean;
-  enableDragDrop?: boolean;
-  onRowReorder?: (reorderedData: TData[]) => void;
-  rowIdAccessor?: keyof TData;
-  pagination?: PaginationProps;
-  serverFilters?: Record<string, string>;
-  onFilterChange?: (columnId: string, value: string) => void;
-  sorting?: SortingProps;
-  showColumnFilters?: boolean;
-  renderBeforeRow?: (row: TData, index: number) => React.ReactNode | null;
-  multiSelectColumns?: Record<string, { options: MultiSelectOption[] }>;
-  /**
-   * Si retourne `true` (ou une string non vide) pour une row, les boutons
-   * Éditer et Supprimer sont désactivés sur cette row (toujours rendus pour
-   * préserver l'alignement des colonnes).
-   *
-   * Si le retour est une string, elle est utilisée comme tooltip à la place
-   * du libellé par défaut "Lecture seule" — utile pour expliquer pourquoi
-   * la ligne est verrouillée (ex: "Vous n'êtes pas lié à ce club").
-   */
-  isRowReadOnly?: (row: TData) => boolean | string | undefined;
-  /**
-   * Retourne une classe CSS optionnelle à appliquer au `<TableRow>` — utile
-   * pour des indicateurs visuels par ligne (ex: dim si engagé, surlignage,
-   * etc.). Non utilisé par défaut pour rester compatible avec les tables
-   * existantes.
-   */
-  rowClassName?: (row: TData) => string | undefined;
-  /**
-   * Remplit exactement la hauteur disponible (`flex-1`) au lieu du cap
-   * viewport par défaut `max-h-[calc(100vh-200px)]` — le tableau scrolle en
-   * interne et la pagination reste visible sans scroll de page, quel que
-   * soit ce qui est empilé au-dessus (onglets, recherche, toolbar…).
-   * Requiert que TOUS les ancêtres jusqu'au conteneur borné (zone de contenu
-   * du Layout) soient des colonnes flex avec `min-h-0`. À utiliser pour les
-   * tableaux pleine page ; laisser à false pour les tableaux posés au milieu
-   * d'une page qui scrolle (ex: palmarès).
-   */
-  fillHeight?: boolean;
-}
-
-interface SortableRowProps<TData> {
-  row: Row<TData>;
-  getEditRowHref?: (row: TData) => string;
-  onEditRow?: (row: TData) => void;
-  onDeleteRow?: (row: TData) => void;
-  onOpenRow?: (row: TData) => void;
-  enableDragDrop?: boolean;
-  rowId: string;
-  readOnly?: boolean | string;
-  /** Classe(s) optionnelles appliquées au `<TableRow>` (ex: dim engagé). */
-  rowClassName?: string;
-}
-
-function SortableRow<TData>({
-  row,
-  getEditRowHref,
-  onEditRow,
-  onDeleteRow,
-  onOpenRow,
-  enableDragDrop,
-  rowId,
-  readOnly,
-  rowClassName,
-}: SortableRowProps<TData>) {
-  const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({
-    id: rowId,
-  });
-
-  const style: React.CSSProperties = {
-    transform: CSS.Transform.toString(transform),
-    transition,
-    // `opacity` posé inline UNIQUEMENT pendant le drag — sinon `opacity: 1`
-    // écraserait toute classe Tailwind type `opacity-60` posée via
-    // `rowClassName` (les styles inline ont une spécificité plus forte que
-    // les CSS classes).
-    ...(isDragging ? { opacity: 0.5 } : {}),
-  };
-
-  return (
-    <TableRow
-      ref={setNodeRef}
-      style={style}
-      data-state={row.getIsSelected() && 'selected'}
-      className={rowClassName}
-    >
-      {enableDragDrop && (
-        <TableCell className="w-8">
-          <Button
-            variant="ghost"
-            size="icon-sm"
-            className="cursor-grab active:cursor-grabbing"
-            {...attributes}
-            {...listeners}
-          >
-            <GripVertical className="h-4 w-4" />
-          </Button>
-        </TableCell>
-      )}
-      {onOpenRow && (
-        <TableCell style={{ width: 40 }}>
-          <Button
-            variant="outline"
-            size="icon-sm"
-            onClick={() => onOpenRow(row.original)}
-            title="Palmarès"
-          >
-            <Trophy />
-          </Button>
-        </TableCell>
-      )}
-      {(getEditRowHref || onEditRow) && (
-        <TableCell style={{ width: 40 }}>
-          {readOnly ? (
-            <Button
-              variant="outline"
-              size="icon-sm"
-              title={typeof readOnly === 'string' ? readOnly : 'Lecture seule'}
-              disabled
-            >
-              <Edit2 />
-            </Button>
-          ) : getEditRowHref ? (
-            <Button variant="outline" size="icon-sm" title="Éditer" asChild>
-              <Link to={getEditRowHref(row.original)}>
-                <Edit2 />
-              </Link>
-            </Button>
-          ) : (
-            <Button
-              variant="outline"
-              size="icon-sm"
-              onClick={() => onEditRow!(row.original)}
-              title="Éditer"
-            >
-              <Edit2 />
-            </Button>
-          )}
-        </TableCell>
-      )}
-      {row.getVisibleCells().map(cell => {
-        const hasFixedSize = cell.column.columnDef.size !== undefined;
-        return (
-          <TableCell
-            key={cell.id}
-            style={hasFixedSize ? { width: cell.column.getSize() } : undefined}
-          >
-            <div className="truncate">
-              {flexRender(cell.column.columnDef.cell, cell.getContext())}
-            </div>
-          </TableCell>
-        );
-      })}
-      {onDeleteRow && (
-        <TableCell style={{ width: 40 }}>
-          <Button
-            variant="outline"
-            size="icon-sm"
-            onClick={() => onDeleteRow(row.original)}
-            title={readOnly ? (typeof readOnly === 'string' ? readOnly : 'Lecture seule') : 'Supprimer'}
-            disabled={Boolean(readOnly)}
-            className="text-destructive hover:text-destructive hover:bg-destructive/10"
-          >
-            <Trash2 />
-          </Button>
-        </TableCell>
-      )}
-    </TableRow>
-  );
-}
+import type { DataTableProps } from './data-table.types';
 
 export function DataTable<TData, TValue>({
   columns,
@@ -274,6 +69,7 @@ export function DataTable<TData, TValue>({
   getEditRowHref,
   onEditRow,
   onDeleteRow,
+  canDeleteRow,
   onOpenRow,
   isLoading,
   enableDragDrop = false,
@@ -593,6 +389,7 @@ export function DataTable<TData, TValue>({
                 getEditRowHref={getEditRowHref}
                 onEditRow={onEditRow}
                 onDeleteRow={onDeleteRow}
+                canDeleteRow={canDeleteRow}
                 onOpenRow={onOpenRow}
                 enableDragDrop={enableDragDrop}
                 readOnly={isRowReadOnly?.(row.original)}

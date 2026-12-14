@@ -16,11 +16,18 @@ import { JwtRefreshStrategy } from './strategies/jwt-refresh.strategy';
 import { ClubEntity } from '../clubs/entities/club.entity';
 import { UserEntity } from '../users/entities/user.entity';
 import { UserClubEntity } from './entities/user-club.entity';
+import { UserDelegationEntity } from './entities/user-delegation.entity';
 import { PasswordResetTokenEntity } from './entities/password-reset-token.entity';
 
 @Module({
   imports: [
-    TypeOrmModule.forFeature([UserEntity, UserClubEntity, ClubEntity, PasswordResetTokenEntity]),
+    TypeOrmModule.forFeature([
+      UserEntity,
+      UserClubEntity,
+      UserDelegationEntity,
+      ClubEntity,
+      PasswordResetTokenEntity,
+    ]),
     PassportModule,
     JwtModule.registerAsync({
       imports: [ConfigModule],

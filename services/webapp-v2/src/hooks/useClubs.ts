@@ -29,6 +29,7 @@ export const clubsKeys = {
   byFedeAndDept: (fede: string, dept: string) => ['clubs', 'fede', fede, 'dept', dept] as const,
   detail: (id: number) => ['clubs', id] as const,
   references: (id: number) => ['clubs', id, 'references'] as const,
+  managers: (id: number) => ['clubs', id, 'managers'] as const,
   accessibleScope: ['clubs', 'me', 'accessible'] as const,
 };
 
@@ -213,6 +214,20 @@ export function useClubReferences(id: number | undefined) {
     queryKey: clubsKeys.references(id ?? 0),
     queryFn: () => clubsApi.getReferences(id ?? 0),
     enabled: id !== undefined,
+  });
+}
+
+/**
+ * Gestionnaires d'un club. Relu à chaque ouverture de la page : la liste change
+ * depuis l'écran Utilisateurs (rattachements, délégations), qui n'invalide pas
+ * le cache des clubs.
+ */
+export function useClubManagers(id: number | undefined) {
+  return useQuery({
+    queryKey: clubsKeys.managers(id ?? 0),
+    queryFn: () => clubsApi.getManagers(id ?? 0),
+    enabled: id !== undefined,
+    staleTime: 0,
   });
 }
 

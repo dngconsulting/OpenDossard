@@ -8,7 +8,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Repository } from 'typeorm';
+import { Repository, SelectQueryBuilder } from 'typeorm';
 import * as bcrypt from 'bcryptjs';
 import type * as admin from 'firebase-admin';
 
@@ -20,6 +20,11 @@ import { Federation, Role } from '../common/enums';
 import { FIREBASE_ADMIN } from '../firebase/firebase.module';
 import { FilterUserDto, UserSource } from './dto/filter-user.dto';
 import { UserEntity } from './entities/user.entity';
+import { applyUsersListFilters, enrichWithFirebaseMetadata } from './users-list.query';
+import { AuditActor, logUserAudit } from './user-audit.log';
+import { UserDelegationsService } from './user-delegations.service';
+import { canHaveFederations } from './user-management.policy';
+import { removeClubsOfLostFederations } from './user-lost-clubs';
 
 /**
  * Fédérations auxquelles un user peut être rattaché. Sous-ensemble volontaire
@@ -60,140 +65,33 @@ export class UsersService {
     private userRepository: Repository<UserEntity>,
     private readonly userClubService: UserClubService,
     private readonly clubsService: ClubsService,
+    private readonly delegationsService: UserDelegationsService,
     @Inject(FIREBASE_ADMIN) private readonly firebaseApp: admin.app.App,
   ) {}
 
-  async findAll(filterDto: FilterUserDto): Promise<PaginatedResponseDto<UserEntity>> {
-    const {
-      offset = 0,
-      limit = 20,
-      search,
-      source,
-      orderBy = 'lastName',
-      orderDirection = 'ASC',
-    } = filterDto;
+  /**
+   * `restrict` ajoute des conditions à la requête (périmètre d'un délégué) :
+   * recherche, tri et pagination restent communs à tous les appelants.
+   */
+  async findAll(
+    filterDto: FilterUserDto,
+    restrict?: (qb: SelectQueryBuilder<UserEntity>) => void,
+  ): Promise<PaginatedResponseDto<UserEntity>> {
+    const { offset = 0, limit = 20, source } = filterDto;
 
     const queryBuilder = this.userRepository.createQueryBuilder('user');
-
-    // Filtre par origine du compte : firebase_uid discrimine les users
-    // mobile Firebase (Dossardeur) des users backoffice (Open Dossard)
-    if (source === UserSource.DOSSARDEUR) {
-      queryBuilder.andWhere('user.firebaseUid IS NOT NULL');
-    } else if (source === UserSource.OPENDOSSARD) {
-      queryBuilder.andWhere('user.firebaseUid IS NULL');
-    }
-
-    // Global search across email, firstName, lastName, organisation, firebaseUid
-    // (les users firebase n'ont pas d'email : leur identifiant visible est le
-    // firebase_uid).
-    // Si le terme est un entier, on matche aussi l'id technique (match exact :
-    // taper « 42 » trouve l'utilisateur 42, pas 142/420).
-    if (search) {
-      const conditions = [
-        'LOWER(user.email) LIKE LOWER(:search)',
-        'LOWER(user.firstName) LIKE LOWER(:search)',
-        'LOWER(user.lastName) LIKE LOWER(:search)',
-        'LOWER(user.organisation) LIKE LOWER(:search)',
-        'LOWER(user.firebaseUid) LIKE LOWER(:search)',
-      ];
-      const params: Record<string, unknown> = { search: `%${search}%` };
-
-      const trimmed = search.trim();
-      if (/^\d+$/.test(trimmed)) {
-        conditions.push('user.id = :idSearch');
-        params.idSearch = parseInt(trimmed, 10);
-      }
-
-      queryBuilder.andWhere(`(${conditions.join(' OR ')})`, params);
-    }
-
-    // Ordering
-    const validOrderFields = [
-      'id',
-      'email',
-      'firstName',
-      'lastName',
-      'phone',
-      'organisation',
-      'roles',
-      'firebaseUid',
-      // Persistées pour les users Open Dossard (NULL pour Dossardeur).
-      'createdAt',
-      'lastLoginAt',
-    ];
-    const orderField = validOrderFields.includes(orderBy) ? orderBy : 'lastName';
-    // Colonnes nullables : NULL en bas quel que soit le sens (Postgres = NULLS
-    // FIRST en DESC). Dates NULL = comptes pré-migration / jamais reconnectés.
-    const NULLS_LAST_FIELDS = ['createdAt', 'lastLoginAt', 'organisation'];
-    queryBuilder.orderBy(
-      `user.${orderField}`,
-      orderDirection,
-      NULLS_LAST_FIELDS.includes(orderField) ? 'NULLS LAST' : undefined,
-    );
-
-    // Secondary sort for consistency
-    if (orderField !== 'lastName') {
-      queryBuilder.addOrderBy('user.lastName', 'ASC');
-    }
-    if (orderField !== 'firstName') {
-      queryBuilder.addOrderBy('user.firstName', 'ASC');
-    }
-
-    // Pagination
-    queryBuilder.skip(offset).take(limit);
+    restrict?.(queryBuilder);
+    applyUsersListFilters(queryBuilder, filterDto);
 
     const [data, total] = await queryBuilder.getManyAndCount();
 
     // Pour les users Dossardeur (Firebase Auth), enrichir la page avec les
     // métadonnées non persistées en base : date de création + dernier sign-in.
     if (source === UserSource.DOSSARDEUR && data.length > 0) {
-      await this.enrichWithFirebaseMetadata(data);
+      await enrichWithFirebaseMetadata(this.firebaseApp, data, this.logger);
     }
 
     return new PaginatedResponseDto(data, total, offset, limit);
-  }
-
-  /**
-   * Enrichit les users Dossardeur avec leurs métadonnées Firebase Auth
-   * (date de création + dernier sign-in), non persistées en base. Lecture en
-   * batch via auth().getUsers() (max 100 uids par appel) pour éviter le N+1 :
-   * une page de 500 users = au plus 5 appels Firebase.
-   * Best-effort : un échec Firebase n'empêche pas le rendu de la liste (les
-   * colonnes dates restent simplement vides).
-   */
-  private async enrichWithFirebaseMetadata(users: UserEntity[]): Promise<void> {
-    const uids = users.map(u => u.firebaseUid).filter((uid): uid is string => !!uid);
-    if (uids.length === 0) return;
-
-    const metaByUid = new Map<string, { creationTime?: string; lastSignInTime?: string }>();
-    const BATCH = 100;
-    try {
-      for (let i = 0; i < uids.length; i += BATCH) {
-        const chunk = uids.slice(i, i + BATCH).map(uid => ({ uid }));
-        const result = await this.firebaseApp.auth().getUsers(chunk);
-        for (const record of result.users) {
-          metaByUid.set(record.uid, {
-            creationTime: record.metadata.creationTime,
-            lastSignInTime: record.metadata.lastSignInTime,
-          });
-        }
-      }
-    } catch (err) {
-      this.logger.warn(
-        `Enrichissement Firebase des users Dossardeur échoué : ` +
-          `${err instanceof Error ? err.message : String(err)}`,
-      );
-      return;
-    }
-
-    for (const user of users) {
-      if (!user.firebaseUid) continue;
-      const meta = metaByUid.get(user.firebaseUid);
-      if (meta) {
-        user.creationTime = meta.creationTime ?? null;
-        user.lastSignInTime = meta.lastSignInTime ?? null;
-      }
-    }
   }
 
   async findOne(id: number): Promise<UserEntity> {
@@ -220,17 +118,6 @@ export class UsersService {
   }
 
   /**
-   * Seuls les Organisateurs et les Admins portent des fédérations : un super
-   * admin voit tout, un compte mobile n'est pas concerné.
-   */
-  private canHaveFederations(roles: string[]): boolean {
-    return (
-      !roles.includes(Role.SUPER_ADMIN) &&
-      (roles.includes(Role.ADMIN) || roles.includes(Role.ORGANISATEUR))
-    );
-  }
-
-  /**
    * Valide la liste reçue (les DTO de ce service sont de simples interfaces,
    * le ValidationPipe ne les contrôle pas) et retire les doublons.
    */
@@ -249,7 +136,7 @@ export class UsersService {
     return [...new Set(values as Federation[])];
   }
 
-  async create(createUserDto: CreateUserDto, author?: string): Promise<UserEntity> {
+  async create(createUserDto: CreateUserDto, actor?: AuditActor): Promise<UserEntity> {
     const existingUser = await this.findByEmail(createUserDto.email);
     if (existingUser) {
       throw new ConflictException('Email already exists');
@@ -264,7 +151,7 @@ export class UsersService {
       createUserDto.federations === undefined
         ? []
         : this.parseFederations(createUserDto.federations);
-    const federations = this.canHaveFederations(rolesArray) ? requestedFederations : [];
+    const federations = canHaveFederations(rolesArray) ? requestedFederations : [];
 
     const user = this.userRepository.create({
       email: createUserDto.email,
@@ -278,16 +165,23 @@ export class UsersService {
     });
 
     const saved = await this.userRepository.save(user);
-    this.logger.log(
-      `Création de l'utilisateur #${saved.id} par ${author ?? 'inconnu'} | ` +
-        `${saved.email} | Prénom: ${saved.firstName ?? '-'} | Nom: ${saved.lastName ?? '-'} | ` +
-        `Organisation: ${saved.organisation ?? '-'} | Rôles: ${saved.roles ?? '-'} | ` +
-        `Fédérations: ${saved.federations.join(',') || '-'}`,
-    );
+    logUserAudit(this.logger, {
+      action: 'user.create',
+      actor,
+      target: saved,
+      msg: `Création de l'utilisateur #${saved.id}`,
+      details: {
+        firstName: saved.firstName ?? null,
+        lastName: saved.lastName ?? null,
+        organisation: saved.organisation ?? null,
+        roles: saved.roles,
+        federations: saved.federations,
+      },
+    });
     return saved;
   }
 
-  async update(id: number, updateUserDto: UpdateUserDto, author?: string): Promise<UserEntity> {
+  async update(id: number, updateUserDto: UpdateUserDto, actor?: AuditActor): Promise<UserEntity> {
     const user = await this.findOne(id);
 
     // Garde-fou : les users firebase sont read-only depuis le backoffice.
@@ -310,43 +204,80 @@ export class UsersService {
     // Validée même si le rôle final l'écarte : une valeur invalide reste une
     // erreur de l'appelant. Hors périmètre (super admin, mobile), la liste est
     // vidée, y compris quand seul le rôle change.
+    const previousFederations = [...(user.federations ?? [])];
     const requestedFederations =
       updateUserDto.federations === undefined
         ? undefined
         : this.parseFederations(updateUserDto.federations);
-    if (!this.canHaveFederations(user.getRolesArray())) {
+    if (!canHaveFederations(user.getRolesArray())) {
       user.federations = [];
     } else if (requestedFederations !== undefined) {
       user.federations = requestedFederations;
     }
 
-    const saved = await this.userRepository.save(user);
-    const fields = Object.keys(updateUserDto)
-      .filter(k => k !== 'phone' && (updateUserDto as Record<string, unknown>)[k] !== undefined)
-      .map(k => `${k}: ${String((updateUserDto as Record<string, unknown>)[k])}`)
-      .join(' | ');
-    this.logger.log(
-      `Mise à jour de l'utilisateur #${id} par ${author ?? 'inconnu'} | ` +
-        `${saved.email} | ${fields}`,
+    // Les nettoyages passent avant l'enregistrement du compte : si l'un échoue,
+    // le compte a perdu des droits sans avoir changé (on réenregistre), jamais
+    // l'inverse (une délégation qui survivrait à sa fédération).
+    // Une délégation ne survit pas à la perte de sa fédération ou du rôle.
+    await this.delegationsService.pruneForUser(user);
+    // Les clubs d'une fédération que le compte ne porte plus le quittent aussi.
+    await removeClubsOfLostFederations(
+      {
+        clubsService: this.clubsService,
+        userClubService: this.userClubService,
+        logger: this.logger,
+      },
+      user,
+      previousFederations,
+      actor,
     );
+    const saved = await this.userRepository.save(user);
+    const changes: Record<string, unknown> = {};
+    for (const [key, value] of Object.entries(updateUserDto)) {
+      if (key !== 'phone' && value !== undefined) changes[key] = value;
+    }
+    logUserAudit(this.logger, {
+      action: 'user.update',
+      actor,
+      target: saved,
+      msg: `Mise à jour de l'utilisateur #${id}`,
+      details: { changes },
+    });
     return saved;
   }
 
-  async resetPassword(id: number, newPassword: string): Promise<{ success: boolean }> {
-    await this.findOne(id);
+  async resetPassword(
+    id: number,
+    newPassword: string,
+    actor?: AuditActor,
+  ): Promise<{ success: boolean }> {
+    const user = await this.findOne(id);
     const hashedPassword = await bcrypt.hash(newPassword, 12);
     await this.userRepository.update(id, { password: hashedPassword });
+    logUserAudit(this.logger, {
+      action: 'user.reset-password',
+      actor,
+      target: user,
+      msg: `Mot de passe de l'utilisateur #${id} réinitialisé`,
+    });
     return { success: true };
   }
 
-  async remove(id: number): Promise<void> {
+  async remove(id: number, actor?: AuditActor): Promise<void> {
     const user = await this.findOne(id);
     if (user.firebaseUid) {
       throw new ForbiddenException(
         'Firebase users cannot be deleted from the backoffice. Delete via Firebase Console.',
       );
     }
+    const target = { id: user.id, email: user.email };
     await this.userRepository.remove(user);
+    logUserAudit(this.logger, {
+      action: 'user.delete',
+      actor,
+      target,
+      msg: `Suppression de l'utilisateur #${id}`,
+    });
   }
 
   /**
@@ -354,8 +285,12 @@ export class UsersService {
    * 404 si le user n'existe pas.
    */
   async findUserClubs(userId: number): Promise<ClubEntity[]> {
-    await this.findOne(userId);
-    const clubIds = await this.userClubService.findClubIdsForUser(userId);
+    return this.findClubsOf(await this.findOne(userId));
+  }
+
+  /** Clubs d'un compte déjà chargé : évite de le relire pour vérifier qu'il existe. */
+  async findClubsOf(user: UserEntity): Promise<ClubEntity[]> {
+    const clubIds = await this.userClubService.findClubIdsForUser(user.id);
     return this.clubsService.findByIds(clubIds);
   }
 
@@ -363,11 +298,16 @@ export class UsersService {
    * Set complet des clubs liés au user. Valide que tous les `clubIds` existent
    * en DB avant d'appliquer (sinon NotFoundException listant les manquants).
    * Retourne l'état final + le diff appliqué (added/removed) pour log/UI.
+   *
+   * Un compte qui porte des fédérations ne reçoit que des clubs de ces
+   * fédérations (sinon ConflictException) ; un compte sans fédération en
+   * reçoit de toutes. Seuls les clubs ajoutés sont contrôlés : un rattachement
+   * antérieur à la règle ne bloque ni un ajout ni un retrait.
    */
   async setUserClubs(
     userId: number,
     clubIds: number[],
-    author?: string,
+    actor?: AuditActor,
   ): Promise<{ clubs: ClubEntity[]; added: number[]; removed: number[] }> {
     const user = await this.findOne(userId);
 
@@ -379,13 +319,29 @@ export class UsersService {
         const missing = uniqueIds.filter(id => !foundIds.has(id));
         throw new NotFoundException(`Clubs introuvables : ${missing.join(', ')}`);
       }
+
+      const federations = user.federations ?? [];
+      if (federations.length > 0) {
+        const linked = new Set(await this.userClubService.findClubIdsForUser(userId));
+        const outside = found.filter(c => !linked.has(c.id) && !federations.includes(c.fede));
+        if (outside.length > 0) {
+          throw new ConflictException(
+            `Ce compte est rattaché à ${federations.join(', ')} : il ne peut pas recevoir ` +
+              `${outside.map(c => `« ${c.longName} » (${c.fede})`).join(', ')}.`,
+          );
+        }
+      }
     }
 
     const { added, removed } = await this.userClubService.setClubIdsForUser(userId, uniqueIds);
 
-    this.logger.log(
-      `Mise à jour des clubs de l'utilisateur #${userId} (${user.email ?? '-'}) par ${author ?? 'inconnu'} | +[${added.join(',')}] -[${removed.join(',')}]`,
-    );
+    logUserAudit(this.logger, {
+      action: 'user.clubs.set',
+      actor,
+      target: user,
+      msg: `Mise à jour des clubs de l'utilisateur #${userId}`,
+      details: { clubsAdded: added, clubsRemoved: removed },
+    });
 
     const clubs = await this.clubsService.findByIds(uniqueIds);
     return { clubs, added, removed };

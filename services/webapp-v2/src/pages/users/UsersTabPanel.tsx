@@ -14,6 +14,7 @@ import {
 import { useUsers, useUpdateUser, useDeleteUser } from '@/hooks/useUsers';
 import type { UserType, UserSource } from '@/types/users';
 import { showSuccessToast } from '@/utils/error-handler/error-handler';
+import { useUserManagement } from '@/utils/user-management';
 
 type Props = {
   source: UserSource;
@@ -37,6 +38,7 @@ export function UsersTabPanel({ source }: Props) {
     totalPages,
   } = useUsers(source);
 
+  const { isDelegate } = useUserManagement();
   const updateUserMutation = useUpdateUser();
   const deleteUserMutation = useDeleteUser();
 
@@ -87,6 +89,7 @@ export function UsersTabPanel({ source }: Props) {
         users={users}
         isLoading={isLoading}
         variant={source}
+        delegateView={isDelegate}
         pagination={{
           meta,
           currentPage,
@@ -99,7 +102,7 @@ export function UsersTabPanel({ source }: Props) {
           sortDirection: params.orderDirection,
           onSortChange: setSort,
         }}
-        onRolesChange={handleRolesChange}
+        onRolesChange={isDelegate ? undefined : handleRolesChange}
         getEditUserHref={getEditUserHref}
         onDeleteUser={handleDeleteUser}
       />

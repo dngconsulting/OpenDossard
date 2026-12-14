@@ -1,10 +1,17 @@
 import { isMockMode } from '@/config/api.config';
 import { mockUsersService } from '@/services/mocks/users.mock.service';
 import type { ClubType } from '@/types/clubs';
-import type { UserType, UserPaginationParams, PaginatedResponse, CreateUserInput } from '@/types/users';
+import type {
+  UserType,
+  UserPaginationParams,
+  PaginatedResponse,
+  CreateUserInput,
+  EmailStatus,
+  UserDelegation,
+} from '@/types/users';
 
-import { apiClient } from './client';
 import { buildQueryString } from './_query-string';
+import { apiClient } from './client';
 
 export type SetUserClubsResponse = {
   clubs: ClubType[];
@@ -53,6 +60,29 @@ const realUsersService = {
     apiClient<SetUserClubsResponse>(`/users/${id}/clubs`, {
       method: 'PUT',
       body: JSON.stringify({ clubIds }),
+    }),
+
+  getDelegations: (id: number): Promise<UserDelegation[]> =>
+    apiClient<UserDelegation[]>(`/users/${id}/delegations`),
+
+  setDelegations: (id: number, delegations: UserDelegation[]): Promise<UserDelegation[]> =>
+    apiClient<UserDelegation[]>(`/users/${id}/delegations`, {
+      method: 'PUT',
+      body: JSON.stringify({ delegations }),
+    }),
+
+  /** POST : l'adresse reste hors de l'URL. */
+  emailStatus: (email: string): Promise<{ status: EmailStatus }> =>
+    apiClient<{ status: EmailStatus }>('/users/email-status', {
+      method: 'POST',
+      body: JSON.stringify({ email }),
+    }),
+
+  /** Délégué : rattache un compte existant à des clubs de son périmètre. */
+  linkExisting: (email: string, clubIds: number[]): Promise<UserType> =>
+    apiClient<UserType>('/users/link', {
+      method: 'POST',
+      body: JSON.stringify({ email, clubIds }),
     }),
 };
 

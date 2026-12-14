@@ -11,6 +11,7 @@ import {
 import { useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 
+import { ClubManagers } from '@/components/clubs/ClubManagers';
 import { LastModificationInfo } from '@/components/common/LastModificationInfo';
 import { ClubForm } from '@/components/forms/ClubForm';
 import { HelloAssoCashInStatus } from '@/components/HelloAssoCashInStatus';
@@ -19,9 +20,16 @@ import { HelloAssoUnlinkButton } from '@/components/HelloAssoUnlinkButton';
 import Layout from '@/components/layout/Layout';
 import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
-import { useAccessibleClubs, useClub, useClubReferences } from '@/hooks/useClubs';
+import {
+  useAccessibleClubs,
+  useClub,
+  useClubManagers,
+  useClubReferences,
+} from '@/hooks/useClubs';
 import { useHelloAssoStatus } from '@/hooks/useHelloAssoAuth';
+import useUserStore from '@/store/UserStore';
 import type { ClubType } from '@/types/clubs';
+import { isClubInDelegations } from '@/utils/user-management';
 
 export default function ClubDetailPage() {
   const { id } = useParams<{ id: string }>();
@@ -37,6 +45,20 @@ export default function ClubDetailPage() {
   // le chargement du scope on reste optimiste (canEditClub renvoie true) pour
   // éviter de griser brièvement le formulaire au mount.
   const isOutOfScope = !isCreating && !isLoadingScope && !canEditClub(clubId);
+  // Département : modifiable par un admin, par un délégué qui couvre le club,
+  // ou par le seul compte rattaché (même règle que l'API, qui fait foi ; un
+  // délégué reste limité aux départements de son périmètre à l'enregistrement).
+  // Optimiste tant que les gestionnaires ne sont pas chargés.
+  const currentUser = useUserStore(state => state.user);
+  const { data: managers } = useClubManagers(clubId);
+  const linkedManagers = managers?.filter(m => m.linked);
+  const canChangeDept =
+    isCreating ||
+    !club ||
+    !linkedManagers ||
+    (currentUser?.roles.includes('ADMIN') ?? false) ||
+    isClubInDelegations(club, currentUser?.delegations ?? []) ||
+    (linkedManagers.length === 1 && linkedManagers[0].id === currentUser?.id);
   const isLinkedToHelloAsso = helloAssoStatus?.linked === true;
   const linkedSlug = helloAssoStatus?.linked ? helloAssoStatus.slug : undefined;
   const linkedAtDate = helloAssoStatus?.linked
@@ -94,7 +116,7 @@ export default function ClubDetailPage() {
 
   const toolbarRight = (
     <div className="flex items-center gap-2">
-      {club && clubId !== undefined ? (
+      {club && clubId !== undefined && !isOutOfScope ? (
         <HelloAssoConnectButton clubId={clubId} />
       ) : null}
       {isLinkedToHelloAsso && clubId !== undefined ? (
@@ -212,7 +234,9 @@ export default function ClubDetailPage() {
         formId="club-form"
         onPendingChange={setIsPending}
         readOnly={isLinkedToHelloAsso || isOutOfScope}
+        deptLocked={!canChangeDept}
       />
+      {clubId !== undefined && <ClubManagers clubId={clubId} />}
       {competitionsHref && competitionCount > 0 && (
         <div className="mt-6">
           <Button asChild variant="link" className="px-0">

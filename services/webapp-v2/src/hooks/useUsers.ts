@@ -4,12 +4,19 @@ import { useSearchParams } from 'react-router-dom';
 
 import { type SetUserClubsResponse, usersApi } from '@/api/users.api';
 import useUserStore from '@/store/UserStore';
-import type { CreateUserInput, UserPaginationParams, UserSource, UserType } from '@/types/users';
+import type {
+  CreateUserInput,
+  UserDelegation,
+  UserPaginationParams,
+  UserSource,
+  UserType,
+} from '@/types/users';
 
 export const usersKeys = {
   all: ['users'] as const,
   list: (params: UserPaginationParams) => ['users', 'list', params] as const,
   detail: (id: number) => ['users', id] as const,
+  delegations: (id: number) => ['users', id, 'delegations'] as const,
   clubs: (id: number) => ['users', id, 'clubs'] as const,
 };
 
@@ -164,6 +171,24 @@ export function useCreateUser() {
   });
 }
 
+/** Avant d'ajouter un compte : que peut-on faire de cette adresse ? */
+export function useEmailStatus() {
+  return useMutation({ mutationFn: (email: string) => usersApi.emailStatus(email) });
+}
+
+/** Délégué : rattache un compte existant à des clubs de son périmètre. */
+export function useLinkExistingUser() {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: ({ email, clubIds }: { email: string; clubIds: number[] }) =>
+      usersApi.linkExisting(email, clubIds),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['users'] });
+    },
+  });
+}
+
 export function useUpdateUser() {
   const queryClient = useQueryClient();
 
@@ -207,6 +232,28 @@ export function useSetUserClubs() {
     mutationFn: ({ userId, clubIds }) => usersApi.setClubs(userId, clubIds),
     onSuccess: (_, variables) => {
       queryClient.invalidateQueries({ queryKey: usersKeys.clubs(variables.userId) });
+    },
+  });
+}
+
+export function useUserDelegations(userId: number | undefined) {
+  const isAuthenticated = useUserStore(state => state.isAuthenticated);
+
+  return useQuery({
+    queryKey: usersKeys.delegations(userId!),
+    queryFn: () => usersApi.getDelegations(userId!),
+    enabled: !!userId && isAuthenticated,
+  });
+}
+
+export function useSetUserDelegations() {
+  const queryClient = useQueryClient();
+
+  return useMutation<UserDelegation[], Error, { userId: number; delegations: UserDelegation[] }>({
+    mutationFn: ({ userId, delegations }) => usersApi.setDelegations(userId, delegations),
+    onSuccess: () => {
+      // La liste affiche les délégations : on la rafraîchit avec le détail.
+      queryClient.invalidateQueries({ queryKey: ['users'] });
     },
   });
 }

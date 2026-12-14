@@ -5,6 +5,7 @@ import { UserClubService } from '../auth/user-club.service';
 import { ClubsService } from '../clubs/clubs.service';
 import { Federation } from '../common/enums';
 import { UserEntity } from './entities/user.entity';
+import { UserDelegationsService } from './user-delegations.service';
 import { UsersService } from './users.service';
 
 /** Règles des fédérations d'un user : valeurs autorisées et périmètre de rôles. */
@@ -30,7 +31,15 @@ describe('UsersService — fédérations', () => {
       save: jest.fn((user: UserEntity) => Promise.resolve(user)),
     } as unknown as Repository<UserEntity>;
 
-    service = new UsersService(repository, {} as UserClubService, {} as ClubsService, {} as never);
+    const delegations = { pruneForUser: jest.fn().mockResolvedValue(undefined) };
+    service = new UsersService(
+      repository,
+      // Compte sans club : le retrait des clubs d'une fédération perdue n'a rien à faire.
+      { findClubIdsForUser: jest.fn().mockResolvedValue([]) } as unknown as UserClubService,
+      { findByIds: jest.fn().mockResolvedValue([]) } as unknown as ClubsService,
+      delegations as unknown as UserDelegationsService,
+      {} as never,
+    );
   });
 
   describe('create', () => {

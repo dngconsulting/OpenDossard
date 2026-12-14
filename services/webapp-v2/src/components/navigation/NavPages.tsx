@@ -1,8 +1,10 @@
 'use client';
 
 import { type LucideIcon } from 'lucide-react';
+import { Fragment } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 
+import type { UserProfile } from '@/api/auth.api';
 import {
   SidebarGroup,
   SidebarGroupLabel,
@@ -19,8 +21,12 @@ type PageItem = {
   url: string;
   icon: LucideIcon;
   requiredRoles?: string[];
+  /** Règle de visibilité qui ne tient pas dans une liste de rôles (ex. délégation). */
+  visibleTo?: (user: UserProfile | null) => boolean;
   /** Lien hors de l'application (ex. guide sur le site public) : ouvert dans un nouvel onglet. */
   external?: boolean;
+  /** Précédé d'un séparateur : l'entrée est mise à part des autres. */
+  separated?: boolean;
 };
 
 export function NavPages({
@@ -35,6 +41,9 @@ export function NavPages({
 
   // Filter pages based on user roles
   const visiblePages = pages.filter(page => {
+    if (page.visibleTo) {
+      return page.visibleTo(user);
+    }
     if (!page.requiredRoles || page.requiredRoles.length === 0) {
       return true;
     }
@@ -78,18 +87,23 @@ export function NavPages({
           );
 
           return (
-            <SidebarMenuItem key={item.name}>
-              {isCollapsed ? (
-                <Tooltip>
-                  <TooltipTrigger asChild>{menuButton}</TooltipTrigger>
-                  <TooltipContent side="right" sideOffset={8}>
-                    {item.name}
-                  </TooltipContent>
-                </Tooltip>
-              ) : (
-                menuButton
+            <Fragment key={item.name}>
+              {item.separated && (
+                <li role="separator" aria-hidden className="mx-2 my-2 h-px bg-sidebar-border" />
               )}
-            </SidebarMenuItem>
+              <SidebarMenuItem>
+                {isCollapsed ? (
+                  <Tooltip>
+                    <TooltipTrigger asChild>{menuButton}</TooltipTrigger>
+                    <TooltipContent side="right" sideOffset={8}>
+                      {item.name}
+                    </TooltipContent>
+                  </Tooltip>
+                ) : (
+                  menuButton
+                )}
+              </SidebarMenuItem>
+            </Fragment>
           );
         })}
       </SidebarMenu>

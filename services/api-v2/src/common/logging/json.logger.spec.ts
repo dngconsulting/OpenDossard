@@ -8,24 +8,32 @@ import { requestContext } from './request-context';
 describe('JsonLogger (JSON output)', () => {
   const originalEnv = process.env.NODE_ENV;
   let writeSpy: jest.SpyInstance;
+  let errSpy: jest.SpyInstance;
   let logger: JsonLogger;
 
   beforeEach(() => {
     process.env.NODE_ENV = 'production';
     logger = new JsonLogger();
     writeSpy = jest.spyOn(process.stdout, 'write').mockImplementation(() => true);
+    errSpy = jest.spyOn(process.stderr, 'write').mockImplementation(() => true);
   });
 
   afterEach(() => {
     writeSpy.mockRestore();
+    errSpy.mockRestore();
     process.env.NODE_ENV = originalEnv;
   });
 
-  /** Parse la dernière ligne écrite sur stdout. */
-  const lastEntry = (): Record<string, unknown> => {
-    const line = writeSpy.mock.calls.at(-1)?.[0] as string;
-    return JSON.parse(line);
+  const parseLast = (spy: jest.SpyInstance): Record<string, unknown> => {
+    const calls = spy.mock.calls as unknown[][];
+    return JSON.parse(calls.at(-1)?.[0] as string) as Record<string, unknown>;
   };
+
+  /** Parse la dernière ligne écrite sur stdout. */
+  const lastEntry = (): Record<string, unknown> => parseLast(writeSpy);
+
+  /** Parse la dernière ligne écrite sur stderr. */
+  const lastErrEntry = (): Record<string, unknown> => parseLast(errSpy);
 
   it('émet une ligne JSON avec level/context/msg', () => {
     logger.log('hello', 'MyContext');
@@ -62,7 +70,7 @@ describe('JsonLogger (JSON output)', () => {
   it('mappe les niveaux et capture la stack sur error', () => {
     logger.error('boom', 'Error: boom\n    at foo', 'Ctx');
 
-    const entry = lastEntry();
+    const entry = lastErrEntry();
     expect(entry.level).toBe('error');
     expect(entry.stack).toContain('at foo');
     expect(entry.msg).toBe('boom');
@@ -71,6 +79,19 @@ describe('JsonLogger (JSON output)', () => {
 
   it('sérialise un Error en message', () => {
     logger.error(new Error('explosion'));
-    expect(lastEntry().msg).toBe('explosion');
+    expect(lastErrEntry().msg).toBe('explosion');
+  });
+
+  it('écrit error et fatal sur stderr, les autres niveaux sur stdout', () => {
+    logger.error('erreur', 'Ctx');
+    logger.fatal('fatale', 'Ctx');
+    expect(errSpy).toHaveBeenCalledTimes(2);
+    expect(writeSpy).not.toHaveBeenCalled();
+
+    logger.log('info', 'Ctx');
+    logger.warn('attention', 'Ctx');
+    expect(writeSpy).toHaveBeenCalledTimes(2);
+    expect(errSpy).toHaveBeenCalledTimes(2);
+    expect(lastEntry().level).toBe('warn');
   });
 });

@@ -7,6 +7,7 @@ import { AuthProvider } from '@/components/auth/AuthProvider';
 import { HelloAssoSlugConfirmDialog } from '@/components/HelloAssoSlugConfirmDialog';
 import { AdminRoute } from '@/components/navigation/AdminRoute';
 import { ProtectedRoute } from '@/components/navigation/ProtectedRoute.tsx';
+import { UserManagementRoute } from '@/components/navigation/UserManagementRoute';
 import { OfflineBanner } from '@/components/pwa/OfflineBanner';
 import { UpdatePrompt } from '@/components/pwa/UpdatePrompt';
 import { ThemeProvider } from '@/components/theme-provider';
@@ -33,6 +34,7 @@ import PaymentsHistoryPage from '@/pages/payment/PaymentsHistoryPage';
 import NotFoundPage from '@/pages/status/NotFoundPage.tsx';
 import UsersPage from '@/pages/users/UsersPage.tsx';
 import WelcomePage from '@/pages/WelcomePage.tsx';
+import useUserStore from '@/store/UserStore';
 import { ApiError, handleGlobalError } from '@/utils/error-handler';
 
 const queryClient = new QueryClient({
@@ -58,6 +60,15 @@ const queryClient = new QueryClient({
   mutationCache: new MutationCache({
     onError: error => handleGlobalError(error),
   }),
+});
+
+// Déconnexion ou changement de compte : on vide le cache, sinon le compte
+// suivant verrait quelques minutes les réponses reçues par le précédent (une
+// même fiche utilisateur n'a pas le même contenu pour un délégué et un super admin).
+useUserStore.subscribe((state, previous) => {
+  if (previous.user && state.user?.id !== previous.user.id) {
+    queryClient.clear();
+  }
 });
 
 function HelloAssoLandingHandler() {
@@ -104,11 +115,14 @@ export default function App() {
                 <Route path="/competition/:id/engagements" element={<EngagementsPage />} />
                 <Route path="/competition/:id/classements" element={<ClassementsPage />} />
                 <Route path="/palmares/:licenceId?" element={<PalmaresPage />} />
-                {/* Utilisateurs et historique des paiements : réservés au SUPER_ADMIN */}
-                <Route element={<AdminRoute role="SUPER_ADMIN" />}>
+                {/* Utilisateurs : super admin, ou délégué sur son périmètre */}
+                <Route element={<UserManagementRoute />}>
                   <Route path="/users" element={<UsersPage />} />
                   <Route path="/user/new" element={<UserDetailPage />} />
                   <Route path="/user/:id" element={<UserDetailPage />} />
+                </Route>
+                {/* Historique des paiements : réservé au SUPER_ADMIN */}
+                <Route element={<AdminRoute role="SUPER_ADMIN" />}>
                   <Route path="/payments" element={<PaymentsHistoryPage />} />
                 </Route>
                 <Route path="/account" element={<AccountPage />} />

@@ -16,10 +16,13 @@ const LEVEL_MAP: Record<LogLevel, string> = {
 /**
  * Logger applicatif unique de l'API.
  *
- * - En production (NODE_ENV !== 'development') : une ligne **JSON par log** sur
- *   stdout, avec `time/level/context/requestId/userId/msg`. Ce format est conçu
+ * - En production (NODE_ENV !== 'development') : une ligne **JSON par log**,
+ *   avec `time/level/context/requestId/userId/msg`. Ce format est conçu
  *   pour être ingéré par `log2journal` (Netdata) → chaque clé JSON devient un
  *   champ filtrable/triable dans le Logs Explorer.
+ *   Les niveaux `error` et `fatal` partent sur **stderr**, le reste sur stdout :
+ *   le driver Docker journald ne lit pas le champ `level`, il déduit la priorité
+ *   du flux (stderr = error, stdout = info). Sans ça, Netdata classe tout en info.
  * - En développement : on délègue à `ConsoleLogger` (sortie colorée familière),
  *   en suffixant le contexte d'un `requestId` court pour garder la corrélation
  *   visible en local.
@@ -86,7 +89,8 @@ export class JsonLogger extends ConsoleLogger {
       userId: getUserId(),
       ...(stack ? { stack } : {}),
     };
-    process.stdout.write(`${JSON.stringify(entry)}\n`);
+    const stream = level === 'error' || level === 'fatal' ? process.stderr : process.stdout;
+    stream.write(`${JSON.stringify(entry)}\n`);
   }
 
   private isPlainObject(value: unknown): boolean {

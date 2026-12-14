@@ -6,6 +6,7 @@ import { Repository } from 'typeorm';
 import * as bcrypt from 'bcryptjs';
 import { UserEntity } from '../users/entities/user.entity';
 import { AuthResponseDto, TokensDto } from './dto';
+import { UserDelegationEntity } from './entities/user-delegation.entity';
 
 @Injectable()
 export class AuthService {
@@ -14,6 +15,8 @@ export class AuthService {
   constructor(
     @InjectRepository(UserEntity)
     private userRepository: Repository<UserEntity>,
+    @InjectRepository(UserDelegationEntity)
+    private delegationRepository: Repository<UserDelegationEntity>,
     private jwtService: JwtService,
     private configService: ConfigService,
   ) {}
@@ -53,7 +56,7 @@ export class AuthService {
 
     return {
       ...tokens,
-      user: this.toProfileResponse(user),
+      user: await this.toProfileResponse(user),
     };
   }
 
@@ -82,7 +85,7 @@ export class AuthService {
       throw new UnauthorizedException('User not found');
     }
 
-    return this.toProfileResponse(user);
+    return await this.toProfileResponse(user);
   }
 
   async updateProfile(
@@ -106,7 +109,7 @@ export class AuthService {
     if (profile.organisation !== undefined) user.organisation = profile.organisation;
     await this.userRepository.save(user);
 
-    return this.toProfileResponse(user);
+    return await this.toProfileResponse(user);
   }
 
   async changePassword(
@@ -147,7 +150,11 @@ export class AuthService {
       .getOne();
   }
 
-  private toProfileResponse(user: UserEntity) {
+  private async toProfileResponse(user: UserEntity) {
+    const delegations = await this.delegationRepository.find({
+      where: { userId: user.id },
+      order: { fede: 'ASC' },
+    });
     return {
       id: user.id,
       // Legacy login = lookup par email → email garanti non-null. L'assertion
@@ -161,6 +168,9 @@ export class AuthService {
       // Liste vide = aucune restriction. Sert au back-office à masquer les
       // actions réservées à une fédération (imports de licences).
       federations: user.federations ?? [],
+      // Non vide = le compte est délégué : il gère les comptes Organisateur
+      // des clubs de ces fédérations / départements (écran Utilisateurs).
+      delegations: delegations.map(d => ({ fede: d.fede, depts: d.depts })),
     };
   }
 
