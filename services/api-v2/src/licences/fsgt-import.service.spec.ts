@@ -1,0 +1,95 @@
+import { Repository } from 'typeorm';
+import { FsgtImportService } from './fsgt-import.service';
+import { LicenceEntity } from './entities/licence.entity';
+import { ClubEntity } from '../clubs/entities/club.entity';
+import { Federation } from '../common/enums';
+
+const CSV = [
+  'Code adhérent;Nom;Prénom;Genre;Saison;Nom Club;DDN',
+  '123456;DUPONT;Léo;M;2026-2027;VC TEST;14/03/2012',
+].join('\n');
+
+describe('FsgtImportService — catégorie d’âge selon la saison de la licence', () => {
+  let saved: LicenceEntity[];
+  let stored: LicenceEntity[];
+  let service: FsgtImportService;
+
+  beforeEach(() => {
+    // On est encore en 2026 : l'année en cours donnerait Minime (14 ans).
+    jest.useFakeTimers().setSystemTime(new Date('2026-12-12'));
+    saved = [];
+    stored = [];
+    const licenceRepository = {
+      find: jest.fn(() => Promise.resolve(stored)),
+      // Repli par nom + année de naissance : personne d'autre en base.
+      createQueryBuilder: jest.fn(() => ({
+        where: jest.fn().mockReturnThis(),
+        getOne: jest.fn(() => Promise.resolve(null)),
+      })),
+      create: jest.fn((data: Partial<LicenceEntity>) => data as LicenceEntity),
+      save: jest.fn((licence: LicenceEntity) => {
+        saved.push(licence);
+        return Promise.resolve(licence);
+      }),
+    } as unknown as Repository<LicenceEntity>;
+    const clubRepository = {
+      find: jest.fn(() =>
+        Promise.resolve([{ elicenceName: 'VC TEST', longName: 'Vélo Club Test' }]),
+      ),
+    } as unknown as Repository<ClubEntity>;
+    service = new FsgtImportService(licenceRepository, clubRepository);
+  });
+
+  afterEach(() => {
+    jest.useRealTimers();
+  });
+
+  it('création : né en 2012, saison 2027 → Cadet', async () => {
+    const { summary } = await service.importFromCsv(CSV);
+
+    expect(summary.created).toBe(1);
+    expect(saved[0]).toMatchObject({ catea: 'C', saison: '2027', birthYear: '2012' });
+  });
+
+  it('réimport du même fichier : une licence restée en Minime passe en Cadet', async () => {
+    stored = [
+      {
+        licenceNumber: '123456',
+        name: 'DUPONT',
+        firstName: 'Léo',
+        gender: 'H',
+        club: 'Vélo Club Test',
+        birthYear: '2012',
+        saison: '2027',
+        catea: 'M',
+        fede: Federation.FSGT,
+      } as LicenceEntity,
+    ];
+
+    const { summary } = await service.importFromCsv(CSV);
+
+    expect(summary.updated).toBe(1);
+    expect(saved).toHaveLength(1);
+    expect(saved[0].catea).toBe('C');
+  });
+
+  it('réimport d’une licence déjà correcte : aucune écriture', async () => {
+    stored = [
+      {
+        licenceNumber: '123456',
+        name: 'DUPONT',
+        firstName: 'Léo',
+        gender: 'H',
+        club: 'Vélo Club Test',
+        birthYear: '2012',
+        saison: '2027',
+        catea: 'C',
+        fede: Federation.FSGT,
+      } as LicenceEntity,
+    ];
+
+    await service.importFromCsv(CSV);
+
+    expect(saved).toHaveLength(0);
+  });
+});

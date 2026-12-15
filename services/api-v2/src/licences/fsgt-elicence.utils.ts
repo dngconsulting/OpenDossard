@@ -46,8 +46,18 @@ export function extractBirthYear(birthDay: string): string {
   return birthDay.slice(-4);
 }
 
-export function computeCateaFromBirthYear(birthYear: string, gender: string): string {
-  const age = new Date().getFullYear() - parseInt(birthYear, 10);
+/**
+ * Catégorie d'âge FSGT : l'âge est celui atteint dans l'année de la saison de
+ * la licence (repli sur l'année en cours si la saison est absente ou illisible).
+ */
+export function computeCateaFromBirthYear(
+  birthYear: string,
+  gender: string,
+  saison?: string,
+): string {
+  const saisonYear = parseInt(saison ?? '', 10);
+  const referenceYear = Number.isNaN(saisonYear) ? new Date().getFullYear() : saisonYear;
+  const age = referenceYear - parseInt(birthYear, 10);
   let catea = gender === 'F' ? 'F' : '';
 
   // Pucerons : enfants de 3 et 4 ans (catégorie FSGT ajoutée en 2026).
