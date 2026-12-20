@@ -11,6 +11,7 @@ import { HelloAssoApiClient } from './helloasso-api.client';
 import { HelloAssoConfig } from './helloasso.config';
 import { HelloAssoController } from './helloasso.controller';
 import { HelloAssoDetailsEntity } from './entities/helloasso-details.entity';
+import { HelloAssoOAuthStateEntity } from './entities/helloasso-oauth-state.entity';
 import { HelloAssoOrganizationEntity } from './entities/helloasso-organization.entity';
 import { HelloAssoPaymentEntity } from './entities/helloasso-payment.entity';
 import { HelloAssoDetailsService } from './helloasso-details.service';
@@ -33,8 +34,8 @@ import { HelloAssoWebhookService } from './helloasso-webhook.service';
  * Module HelloAsso — OAuth2 + PKCE pour relier un club au compte HelloAsso,
  * plus le flux de paiement coureur (checkout-intent, webhook à venir Lot 4).
  *
- * Le state store est in-memory : à un seul replica de l'API. Si on scale,
- * migrer vers une table DB ou Redis (cf. commentaires `helloasso-state.store`).
+ * Le state store est en base (`helloasso_oauth_state`) : l'API peut tourner
+ * en plusieurs copies (cf. commentaires `helloasso-state.store`).
  */
 @Module({
   imports: [
@@ -42,6 +43,7 @@ import { HelloAssoWebhookService } from './helloasso-webhook.service';
       HelloAssoDetailsEntity,
       HelloAssoOrganizationEntity,
       HelloAssoPaymentEntity,
+      HelloAssoOAuthStateEntity,
       CompetitionEntity,
       LicenceEntity,
       UserEntity,

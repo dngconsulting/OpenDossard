@@ -56,6 +56,11 @@ export class HelloAssoOAuthService {
    * Cache in-memory du token partenaire (`client_credentials`). Partner-wide
    * (pas par club) : un seul token couvre tous les appels partenaire. Renouvelé
    * dès qu'on entre dans la marge d'expiration (cf. {@link getPartnerAccessToken}).
+   *
+   * Mode cluster : chaque copie de l'API garde le sien. Ce n'est pas un état
+   * partagé mais la copie locale d'une valeur que HelloAsso redonne à la
+   * demande ; plusieurs tokens partenaire coexistent (c'est déjà le cas entre
+   * PROD et PREPROD, qui partagent les mêmes identifiants).
    */
   private partnerTokenCache: { token: string; expiresAt: number } | null = null;
 
@@ -64,15 +69,15 @@ export class HelloAssoOAuthService {
     private readonly stateStore: HelloAssoStateStore,
   ) {}
 
-  prepareAuthorization(input: {
+  async prepareAuthorization(input: {
     userId: number;
     userEmail: string;
     originClubId?: number;
-  }): PreparedAuthorization {
+  }): Promise<PreparedAuthorization> {
     const { codeVerifier, codeChallenge } = generatePkcePair();
     const state = generateState();
 
-    this.stateStore.put(state, {
+    await this.stateStore.put(state, {
       userId: input.userId,
       codeVerifier,
       originClubId: input.originClubId ?? null,
@@ -112,7 +117,7 @@ export class HelloAssoOAuthService {
    * du matching et de la persistance des tokens contre le bon club.
    */
   async consumeCallback(input: { code: string; state: string }): Promise<CallbackResult> {
-    const entry = this.stateStore.consume(input.state);
+    const entry = await this.stateStore.consume(input.state);
 
     const tokens = await this.exchangeAuthorizationCode(input.code, entry.codeVerifier);
 
@@ -141,10 +146,12 @@ export class HelloAssoOAuthService {
    *
    * Retourne `null` si state absent, inconnu, ou expiré.
    */
-  tryConsumeForError(state: string | undefined): { originClubId: number | null } | null {
+  async tryConsumeForError(
+    state: string | undefined,
+  ): Promise<{ originClubId: number | null } | null> {
     if (!state) return null;
     try {
-      const entry = this.stateStore.consume(state);
+      const entry = await this.stateStore.consume(state);
       return { originClubId: entry.originClubId };
     } catch {
       return null;

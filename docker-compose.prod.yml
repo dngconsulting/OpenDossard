@@ -83,6 +83,10 @@ services:
       - MAIL_FROM_NAME
       - MAIL_REDIRECT_TO
       - WEBAPP_PUBLIC_URL
+      # Nombre de copies de l'API (mode cluster de Node). 4 par défaut ; la
+      # variable API_WORKERS, si elle est définie, donne sa valeur. L'API
+      # plafonne elle-même au nombre de cœurs du serveur.
+      - API_WORKERS=${API_WORKERS:-4}
       - NODE_ENV=production
     depends_on:
       - dossarddb

@@ -31,6 +31,11 @@ const REFRESH_COOLDOWN_MS = 60_000;
  *     attendant) ;
  *   - réception webhook : si la signature ne matche aucune clé en cache, le
  *     service déclenche un `refresh()` (cooldown) puis revérifie.
+ *
+ * Mode cluster : chaque copie de l'API a son cache et le remplit seule (au
+ * boot, puis sur signature inconnue). Aucune copie ne dépend de ce qu'une
+ * autre a en mémoire ; le cooldown vaut par copie, soit au plus un appel à
+ * HelloAsso par copie et par minute.
  */
 @Injectable()
 export class HelloAssoWebhookKeysService implements OnModuleInit {

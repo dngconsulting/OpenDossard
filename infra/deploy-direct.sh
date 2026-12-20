@@ -57,6 +57,10 @@ case "$POSTGRES_PORT_PUBLIC" in
   yes | no) ;;
   *) die "POSTGRES_PORT_PUBLIC=$POSTGRES_PORT_PUBLIC : valeurs admises « yes » ou « no » (infra/env/$ENVNAME.env)." ;;
 esac
+# Nombre de copies d'api-v2 (mode cluster de Node), réglage par serveur dans
+# infra/env/<ENV>.env. Vide ou absent : valeur par défaut de
+# docker-compose.prod.yml (4 copies).
+export API_WORKERS="${API_WORKERS:-}"
 
 if [ -n "$SECRETS_FILE" ]; then
   [ -f "$SECRETS_FILE" ] || die "fichier de secrets introuvable : $SECRETS_FILE"

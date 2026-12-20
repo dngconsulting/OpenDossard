@@ -41,7 +41,8 @@ import { PasswordResetTokenEntity } from './entities/password-reset-token.entity
     }),
     // Throttle par IP des routes publiques forgot/reset-password. Le guard est
     // posé route par route (pas d'APP_GUARD global). Compteurs en mémoire,
-    // propres à chaque process.
+    // propres à chaque process : en mode cluster (`API_WORKERS` copies), la
+    // limite réelle vaut jusqu'à limite × copies. Risque accepté (2026-12-20).
     ThrottlerModule.forRootAsync({
       inject: [ConfigService],
       useFactory: (configService: ConfigService) => ({

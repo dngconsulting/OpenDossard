@@ -6,6 +6,9 @@ import * as compression from 'compression';
 import { existsSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { AppModule } from './app.module';
+import { availableParallelism } from 'node:os';
+import { nodeCluster, parseWorkerCount } from './common/cluster/cluster.util';
+import { startCluster } from './common/cluster/cluster.primary';
 import { JsonLogger } from './common/logging';
 
 /**
@@ -139,4 +142,14 @@ async function bootstrap() {
   Logger.log(`🚀 API v2 running on ${scheme}://localhost:${port}/api/v2`, 'Bootstrap');
   Logger.log(`📚 Swagger docs: ${scheme}://localhost:${port}/api/v2/docs`, 'Bootstrap');
 }
-bootstrap();
+
+// `API_WORKERS` > 1 : ce processus devient le chef d'orchestre et lance autant
+// de copies de l'API (cf. startCluster). Sinon, processus unique comme avant.
+const workerCount = nodeCluster.isPrimary
+  ? parseWorkerCount(process.env.API_WORKERS, availableParallelism())
+  : 1;
+if (workerCount > 1) {
+  startCluster(workerCount);
+} else {
+  void bootstrap();
+}

@@ -19,6 +19,7 @@ import { HelloAssoModule } from './helloasso/helloasso.module';
 import { NotificationsModule } from './notifications/notifications.module';
 import { LoggingModule } from './common/logging';
 import { MailModule } from './common/mail';
+import { isLeaderWorker } from './common/cluster/cluster.util';
 
 @Module({
   imports: [
@@ -62,7 +63,9 @@ import { MailModule } from './common/mail';
         // `dataSource.synchronize(true)` (plus rapide et déterministe pour
         // les tests) — laisser `migrationsRun` actif provoquerait des
         // conflits entre migrations et auto-sync.
-        migrationsRun: configService.get('NODE_ENV') !== 'test',
+        // En cluster (`API_WORKERS` > 1), seule la copie meneuse migre : les
+        // autres ne démarrent qu'après elle, sur un schéma déjà à jour.
+        migrationsRun: configService.get('NODE_ENV') !== 'test' && isLeaderWorker(),
         synchronize: false, // Never true in production
         logging: configService.get('NODE_ENV') === 'development',
         maxQueryExecutionTime: 10000,
@@ -71,7 +74,8 @@ import { MailModule } from './common/mail';
 
     // Ordonnanceur des tâches planifiées (@Cron). Aujourd'hui : renouvellement
     // des tokens HelloAsso des clubs, armé par HELLOASSO_TOKEN_REFRESH_ENABLED.
-    ScheduleModule.forRoot(),
+    // En cluster, seule la copie meneuse les exécute (sinon une fois par copie).
+    ScheduleModule.forRoot({ cronJobs: isLeaderWorker() }),
 
     // Firebase Admin (global, injectable everywhere via FIREBASE_ADMIN token)
     FirebaseModule,

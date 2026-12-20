@@ -61,6 +61,11 @@ export class HelloAssoTokenRefreshService implements OnModuleInit {
    * Empêche deux runs concurrents de travailler sur les mêmes liaisons — ce qui
    * ferait rejouer un refresh token déjà consommé et révoquerait celui que
    * l'autre run vient de persister.
+   *
+   * Drapeau propre à ce processus : en mode cluster (`API_WORKERS` copies), il
+   * ne voit pas un run lancé sur une autre copie. Le cron ne tourne que sur la
+   * copie meneuse ; reste un déclenchement manuel simultané sur deux copies,
+   * risque accepté (2026-12-20).
    */
   private running = false;
 
