@@ -1,8 +1,9 @@
 # Géré par infra/provision.sh — ne pas modifier sur le serveur.
-# Dump de la base deux fois par jour (minuit et midi), envoyé sur le FTP
-# Dedibackup. Configuration : /etc/backup-manager.conf.
+# Dump de la base deux fois par jour (minuit et midi), puis envoi sur le FTP
+# Dedibackup, même si le dump échoue : od-upload-backups le signale.
+# Configuration : /etc/backup-manager.conf.
 SHELL=/bin/sh
 PATH=/usr/local/sbin:/usr/local/bin:/sbin:/bin:/usr/sbin:/usr/bin
 
-0 0  * * * root /usr/sbin/backup-manager
-0 12 * * * root /usr/sbin/backup-manager
+0 0  * * * root /usr/sbin/backup-manager; /usr/local/sbin/od-upload-backups >> /var/log/opendossard-backup.log 2>&1
+0 12 * * * root /usr/sbin/backup-manager; /usr/local/sbin/od-upload-backups >> /var/log/opendossard-backup.log 2>&1

@@ -1,0 +1,131 @@
+#!/usr/bin/env bash
+#
+# Envoie sur le FTP Dedibackup les dumps créés par backup-manager, puis
+# contrôle leur taille sur le serveur.
+#
+#   od-upload-backups [--check]     --check : contrôle seulement, n'envoie rien
+#
+# Pourquoi pas l'envoi intégré de backup-manager : il passe par Net::FTP (Perl),
+# qui ignore depuis le correctif CVE-2026-40558 l'adresse de transfert annoncée
+# par le serveur. Dedibackup transfère par une autre machine que celle de la
+# connexion : l'envoi échouait en laissant des fichiers vides (panne du
+# 17/12/2026). curl sait encore suivre cette adresse (--no-ftp-skip-pasv-ip).
+#
+# Rejouable : seuls les dumps absents du FTP, ou d'une autre taille, sont
+# envoyés. Une panne de quelques jours se rattrape donc au passage suivant.
+# Sort en erreur, avec une ligne « err » dans le journal système, si un dump
+# n'est pas arrivé entier ou si backup-manager n'en produit plus.
+#
+# Configuration : /etc/backup-manager.conf (dépôt local et accès FTP).
+
+set -euo pipefail
+
+CONF="${BACKUP_MANAGER_CONF:-/etc/backup-manager.conf}"
+# Au-delà, les archives locales sont des restes que l'on ne renvoie pas.
+MAX_AGE_DAYS=7
+# Deux dumps par jour : plus rien depuis 14 h = backup-manager est en panne.
+MAX_SILENCE_MINUTES=840
+
+log() { printf '[%s] %s\n' "$(date '+%F %T')" "$*"; }
+fail() {
+  printf '[%s] ERREUR : %s\n' "$(date '+%F %T')" "$*" >&2
+  logger -t od-upload-backups -p user.err -- "$*" 2>/dev/null || true
+  ERRORS=$((ERRORS + 1))
+}
+die() { fail "$*"; exit 1; }
+ERRORS=0
+
+CHECK=0
+case "${1:-}" in
+  "") ;;
+  --check) CHECK=1 ;;
+  *) echo "usage : od-upload-backups [--check]" >&2; exit 2 ;;
+esac
+
+[ -r "$CONF" ] || die "$CONF illisible (à lancer en root)."
+# Fichier de backup-manager : il n'est pas écrit pour « set -eu ».
+set +eu
+# shellcheck disable=SC1090
+. "$CONF"
+set -eu
+
+ROOT="${BM_REPOSITORY_ROOT:-}"
+HOSTS="${BM_UPLOAD_FTP_HOSTS:-${BM_UPLOAD_HOSTS:-}}"
+HOST="${HOSTS%% *}"
+DIR="${BM_UPLOAD_FTP_DESTINATION:-${BM_UPLOAD_DESTINATION:-}}"
+LOGIN="${BM_UPLOAD_FTP_USER:-}"
+PASSWORD="${BM_UPLOAD_FTP_PASSWORD:-}"
+[ -d "$ROOT" ] || die "dépôt local introuvable : ${ROOT:-non défini}"
+[ -n "$HOST" ] && [ -n "$DIR" ] && [ -n "$LOGIN" ] && [ -n "$PASSWORD" ] \
+  || die "accès FTP incomplet dans $CONF."
+URL="ftp://$HOST/${DIR#/}"
+URL="${URL%/}/"
+
+# Un envoi manuel pendant celui du cron écrirait deux fois le même fichier.
+exec 9> /run/lock/od-upload-backups.lock
+flock -n 9 || die "un envoi est déjà en cours."
+
+# Mot de passe par l'entrée standard : jamais visible dans « ps ».
+ftp() {
+  local login="$LOGIN:$PASSWORD"
+  login="${login//\\/\\\\}"
+  login="${login//\"/\\\"}"
+  printf 'user = "%s"\n' "$login" \
+    | curl -sS --connect-timeout 15 --max-time 600 --no-ftp-skip-pasv-ip -K - "$@"
+}
+
+# Liste « nom taille » des fichiers distants.
+remote_list() { ftp "$URL" | tr -d '\r' | awk '/^-/ { print $NF, $5 }'; }
+remote_size() { awk -v n="$1" '$1 == n { print $2; exit }' <<<"$REMOTE"; }
+
+# Les liens comptent aussi : backup-manager remplace par un lien un dump
+# identique au précédent.
+find_dumps() {
+  find "$ROOT" -maxdepth 1 \( -type f -o -type l \) -name '*-pgsql-*.sql.bz2' "$@"
+}
+mapfile -t DUMPS < <(find_dumps -mtime "-$MAX_AGE_DAYS" | sort)
+[ "${#DUMPS[@]}" -gt 0 ] || die "aucun dump de moins de $MAX_AGE_DAYS jours dans $ROOT."
+[ -n "$(find_dumps -mmin "-$MAX_SILENCE_MINUTES" -print -quit)" ] \
+  || fail "aucun nouveau dump depuis $((MAX_SILENCE_MINUTES / 60)) h : backup-manager ne tourne plus ?"
+
+REMOTE="$(remote_list)" || die "lecture de $URL impossible."
+
+expected=()
+sent=0
+for dump in "${DUMPS[@]}"; do
+  name="$(basename "$dump")"
+  size="$(stat -L -c %s "$dump" 2>/dev/null)" || { fail "$name illisible en local."; continue; }
+  if [ "$size" = "$(remote_size "$name")" ]; then continue; fi
+  if [ "$CHECK" = "1" ]; then
+    fail "$name absent ou incomplet sur le FTP."
+    continue
+  fi
+  if ! bzip2 -t "$dump" 2>/dev/null; then
+    fail "$name corrompu en local, non envoyé."
+    continue
+  fi
+  expected+=("$name $size")
+  log "envoi de $name ($size octets)"
+  if ! ftp -T "$dump" "$URL"; then
+    log "  échec, second essai"
+    ftp -T "$dump" "$URL" || true
+  fi
+done
+
+# Seule preuve d'un envoi réussi : la taille relue sur le serveur.
+if [ "${#expected[@]}" -gt 0 ]; then
+  REMOTE="$(remote_list)" || die "relecture de $URL impossible, envois non vérifiés."
+  for entry in "${expected[@]}"; do
+    name="${entry% *}"
+    size="${entry##* }"
+    got="$(remote_size "$name")"
+    if [ "$got" = "$size" ]; then
+      sent=$((sent + 1))
+    else
+      fail "$name mal arrivé sur le FTP (${got:-absent}, attendu $size octets)."
+    fi
+  done
+fi
+
+[ "$ERRORS" -eq 0 ] || { log "terminé avec $ERRORS erreur(s)."; exit 1; }
+log "${#DUMPS[@]} dump(s) à jour sur le FTP, dont $sent envoyé(s) à l'instant."

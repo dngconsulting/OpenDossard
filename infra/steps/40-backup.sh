@@ -1,4 +1,5 @@
-# Sauvegarde de la base par backup-manager (dump PostgreSQL + envoi FTP).
+# Sauvegarde de la base : dump PostgreSQL par backup-manager, envoi FTP par
+# od-upload-backups (installé avec sa tâche planifiée, 50-cron.sh).
 # Actif seulement si « backup » figure dans CRONS ; sinon rien n'est touché.
 
 step_backup() {
@@ -11,7 +12,7 @@ step_backup() {
   require_vars POSTGRES_DB POSTGRES_USER POSTGRES_PASSWORD \
     BACKUP_FTP_HOST BACKUP_FTP_USER BACKUP_FTP_DESTINATION BACKUP_FTP_PASSWORD
 
-  ensure_packages backup-manager postgresql-client
+  ensure_packages backup-manager postgresql-client curl bzip2
 
   if [ ! -d "$BACKUP_REPOSITORY" ]; then
     run install -d -m 770 "$BACKUP_REPOSITORY"

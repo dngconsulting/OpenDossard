@@ -52,7 +52,9 @@ cron_report_legacy() {
 cron_teardown_certs() { :; }
 
 # /etc/backup-manager.conf est laissé en place : il sert encore à restaurer.
-cron_teardown_backup() { :; }
+cron_teardown_backup() {
+  remove_file /usr/local/sbin/od-upload-backups
+}
 
 cron_teardown_ffvelo() {
   remove_file /usr/local/sbin/od-import-ffvelo
@@ -74,6 +76,9 @@ cron_setup_certs() {
 
 cron_setup_backup() {
   remove_file "$(cron_legacy_file backup)"
+  # Correctif posé à la main en PROD le 23/12/2026, remplacé par le cron ci-dessous.
+  remove_file /etc/cron.d/opendossard-backup-upload
+  install_file "$INFRA_DIR/scripts/od-upload-backups" /usr/local/sbin/od-upload-backups 755
 }
 
 cron_setup_ffvelo() {
