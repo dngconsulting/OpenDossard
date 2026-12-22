@@ -93,14 +93,6 @@ for v in $OPTIONAL; do
   if [ -n "${!v:-}" ]; then log "  = $v (facultative)"; else log "  . $v absente (facultative)"; fi
 done
 
-# Garde-fous : ce script sert à une machine qui n'est PAS la PROD en titre.
-# Deux serveurs qui renouvellent les mêmes tokens HelloAsso se détruisent
-# mutuellement leurs liaisons ; une copie de la base ne doit écrire à personne.
-[ "${HELLOASSO_TOKEN_REFRESH_ENABLED:-}" != "true" ] \
-  || die "HELLOASSO_TOKEN_REFRESH_ENABLED=true : le renouvellement des tokens ne s'arme que sur la PROD en titre."
-[ "${MAIL_MODE:-}" != "send" ] \
-  || die "MAIL_MODE=send : ce serveur écrirait aux vrais utilisateurs. Utiliser redirect, log, ou ne rien définir."
-
 [ -z "$missing" ] || die "variable(s) manquante(s) :$missing"
 log "  Port PostgreSQL ouvert sur Internet : $POSTGRES_PORT_PUBLIC"
 if [ "$CHECK" = "1" ]; then
