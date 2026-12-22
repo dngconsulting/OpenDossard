@@ -36,7 +36,14 @@ const sleep = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
 @Injectable()
 export class IgnElevationService {
   private readonly logger = new Logger(IgnElevationService.name);
-  /** Fin du dernier appel mis en file : le suivant part au moins `MIN_INTERVAL_MS` après. */
+  /**
+   * Fin du dernier appel mis en file : le suivant part au moins `MIN_INTERVAL_MS` après.
+   *
+   * File propre à ce processus : en mode cluster (`API_WORKERS` copies), deux
+   * dépôts simultanés sur deux copies peuvent appeler l'IGN dans la même
+   * seconde. Risque accepté (2026-12-20) : le repli sur les altitudes du GPX
+   * couvre ce cas.
+   */
   private queue: Promise<unknown> = Promise.resolve();
 
   async elevations(coordinates: LonLat[]): Promise<(number | null)[] | null> {

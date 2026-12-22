@@ -197,7 +197,7 @@ exécuter (garde anti-concurrence du service).`,
       this.logger.warn(
         `callback: HelloAsso error=${errorParam} description=${errorDescription ?? '<none>'} uri=${errorUri ?? '<none>'}`,
       );
-      const recovered = this.oauth.tryConsumeForError(state);
+      const recovered = await this.oauth.tryConsumeForError(state);
       const extras: Record<string, string> = {};
       if (errorDescription) extras.error_description = errorDescription;
       if (errorUri) extras.error_uri = errorUri;
@@ -208,7 +208,7 @@ exécuter (garde anti-concurrence du service).`,
     // On tente quand même de consommer le state s'il existe.
     if (!code || !state) {
       this.logger.warn(`callback: missing code or state, missing params, mire malformed`);
-      const recovered = this.oauth.tryConsumeForError(state);
+      const recovered = await this.oauth.tryConsumeForError(state);
       return this.redirectError(res, 'missing_params', recovered?.originClubId ?? null);
     }
 

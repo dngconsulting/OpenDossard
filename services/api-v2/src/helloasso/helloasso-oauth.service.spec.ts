@@ -1,7 +1,28 @@
 import { BadGatewayException, UnauthorizedException } from '@nestjs/common';
 import { HelloAssoConfig } from './helloasso.config';
-import { HelloAssoStateStore } from './helloasso-state.store';
+import { HelloAssoStateStore, OAuthStateEntry } from './helloasso-state.store';
 import { HelloAssoOAuthService } from './helloasso-oauth.service';
+
+/**
+ * Doublure du store (la vraie classe parle à PostgreSQL, couverte en e2e) :
+ * même contrat — usage unique, inconnu → UnauthorizedException.
+ */
+function makeFakeStore(): HelloAssoStateStore {
+  const entries = new Map<string, OAuthStateEntry>();
+  return {
+    put: (state: string, entry: Omit<OAuthStateEntry, 'createdAt'>) => {
+      entries.set(state, { ...entry, createdAt: Date.now() });
+      return Promise.resolve();
+    },
+    consume: (state: string) => {
+      const entry = entries.get(state);
+      entries.delete(state);
+      return entry
+        ? Promise.resolve(entry)
+        : Promise.reject(new UnauthorizedException('Invalid or expired OAuth state'));
+    },
+  } as unknown as HelloAssoStateStore;
+}
 
 function makeService(): {
   service: HelloAssoOAuthService;
@@ -18,7 +39,7 @@ function makeService(): {
     authorizeEndpoint: 'https://auth.helloasso-sandbox.com/authorize',
     tokenEndpoint: 'https://api.helloasso-sandbox.com/oauth2/token',
   } as HelloAssoConfig;
-  const store = new HelloAssoStateStore(config);
+  const store = makeFakeStore();
   const service = new HelloAssoOAuthService(config, store);
   return { service, store, config };
 }
@@ -29,10 +50,10 @@ describe('HelloAssoOAuthService', () => {
   });
 
   describe('prepareAuthorization', () => {
-    it('builds an /authorize URL with all required PKCE+state params', () => {
+    it('builds an /authorize URL with all required PKCE+state params', async () => {
       const { service } = makeService();
 
-      const { authorizeUrl, state } = service.prepareAuthorization({
+      const { authorizeUrl, state } = await service.prepareAuthorization({
         userId: 42,
         userEmail: 'test@example.com',
       });
@@ -48,20 +69,23 @@ describe('HelloAssoOAuthService', () => {
       expect(url.searchParams.get('state')).toBe(state);
     });
 
-    it('stores (userId, codeVerifier) keyed by the returned state', () => {
+    it('stores (userId, codeVerifier) keyed by the returned state', async () => {
       const { service, store } = makeService();
 
-      const { state } = service.prepareAuthorization({ userId: 42, userEmail: 'test@example.com' });
-      const entry = store.consume(state);
+      const { state } = await service.prepareAuthorization({
+        userId: 42,
+        userEmail: 'test@example.com',
+      });
+      const entry = await store.consume(state);
 
       expect(entry.userId).toBe(42);
       expect(entry.codeVerifier).toMatch(/^[A-Za-z0-9\-._~]+$/);
     });
 
-    it('emits distinct states across calls', () => {
+    it('emits distinct states across calls', async () => {
       const { service } = makeService();
-      const a = service.prepareAuthorization({ userId: 1, userEmail: 'user1@example.com' });
-      const b = service.prepareAuthorization({ userId: 1, userEmail: 'user1@example.com' });
+      const a = await service.prepareAuthorization({ userId: 1, userEmail: 'user1@example.com' });
+      const b = await service.prepareAuthorization({ userId: 1, userEmail: 'user1@example.com' });
       expect(a.state).not.toBe(b.state);
     });
   });
@@ -69,7 +93,10 @@ describe('HelloAssoOAuthService', () => {
   describe('consumeCallback', () => {
     it('exchanges code → tokens and returns the organization_slug from HelloAsso', async () => {
       const { service } = makeService();
-      const { state } = service.prepareAuthorization({ userId: 42, userEmail: 'test@example.com' });
+      const { state } = await service.prepareAuthorization({
+        userId: 42,
+        userEmail: 'test@example.com',
+      });
 
       const fetchSpy = jest.spyOn(global, 'fetch').mockResolvedValue(
         jsonResponse(200, {
@@ -125,7 +152,10 @@ describe('HelloAssoOAuthService', () => {
 
     it('state is single-use: second callback with same state is rejected', async () => {
       const { service } = makeService();
-      const { state } = service.prepareAuthorization({ userId: 42, userEmail: 'test@example.com' });
+      const { state } = await service.prepareAuthorization({
+        userId: 42,
+        userEmail: 'test@example.com',
+      });
 
       jest.spyOn(global, 'fetch').mockResolvedValue(
         jsonResponse(200, {
@@ -144,7 +174,10 @@ describe('HelloAssoOAuthService', () => {
 
     it('rejects with BadGateway if HelloAsso omits organization_slug', async () => {
       const { service } = makeService();
-      const { state } = service.prepareAuthorization({ userId: 42, userEmail: 'test@example.com' });
+      const { state } = await service.prepareAuthorization({
+        userId: 42,
+        userEmail: 'test@example.com',
+      });
 
       jest.spyOn(global, 'fetch').mockResolvedValue(
         jsonResponse(200, {
@@ -163,7 +196,10 @@ describe('HelloAssoOAuthService', () => {
 
     it('maps HelloAsso 400 to UnauthorizedException', async () => {
       const { service } = makeService();
-      const { state } = service.prepareAuthorization({ userId: 1, userEmail: 'user1@example.com' });
+      const { state } = await service.prepareAuthorization({
+        userId: 1,
+        userEmail: 'user1@example.com',
+      });
 
       jest
         .spyOn(global, 'fetch')
@@ -176,7 +212,10 @@ describe('HelloAssoOAuthService', () => {
 
     it('maps HelloAsso 5xx to BadGatewayException', async () => {
       const { service } = makeService();
-      const { state } = service.prepareAuthorization({ userId: 1, userEmail: 'user1@example.com' });
+      const { state } = await service.prepareAuthorization({
+        userId: 1,
+        userEmail: 'user1@example.com',
+      });
 
       jest.spyOn(global, 'fetch').mockResolvedValue(new Response('boom', { status: 503 }));
 
@@ -187,7 +226,10 @@ describe('HelloAssoOAuthService', () => {
 
     it('maps a network failure to BadGatewayException', async () => {
       const { service } = makeService();
-      const { state } = service.prepareAuthorization({ userId: 1, userEmail: 'user1@example.com' });
+      const { state } = await service.prepareAuthorization({
+        userId: 1,
+        userEmail: 'user1@example.com',
+      });
 
       jest.spyOn(global, 'fetch').mockRejectedValue(new Error('ECONNREFUSED'));
 

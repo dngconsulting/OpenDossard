@@ -1,5 +1,9 @@
 import { Injectable, Logger, UnauthorizedException } from '@nestjs/common';
+import { createHash } from 'node:crypto';
+import { DataSource } from 'typeorm';
+
 import { HelloAssoConfig } from './helloasso.config';
+import { decryptToken, encryptToken } from './util/token-crypto.util';
 
 export interface OAuthStateEntry {
   /**
@@ -27,58 +31,106 @@ export interface OAuthStateEntry {
   createdAt: number;
 }
 
+/** $1 empreinte du state, $2 user, $3 vérificateur chiffré, $4 club d'origine. */
+const INSERT_SQL = `
+  INSERT INTO helloasso_oauth_state
+    (state_hash, user_id, code_verifier_encrypted, origin_club_id)
+  VALUES ($1, $2, $3, $4)
+`;
+
+/** $1 durée de vie en secondes. */
+const PURGE_SQL = `
+  DELETE FROM helloasso_oauth_state
+  WHERE created_at < now() - make_interval(secs => $1)
+`;
+
 /**
- * Cache in-memory du state OAuth HelloAsso.
+ * Retire la ligne et la rend dans la même instruction : deux copies de l'API
+ * qui reçoivent le même state ne peuvent pas l'obtenir toutes les deux.
+ *   $1 empreinte du state, $2 durée de vie en secondes
+ */
+const CONSUME_SQL = `
+  DELETE FROM helloasso_oauth_state
+  WHERE state_hash = $1
+  RETURNING
+    user_id,
+    code_verifier_encrypted,
+    origin_club_id,
+    created_at,
+    (created_at >= now() - make_interval(secs => $2)) AS valid
+`;
+
+interface ConsumedRow {
+  user_id: number;
+  code_verifier_encrypted: string;
+  origin_club_id: number | null;
+  created_at: Date;
+  valid: boolean;
+}
+
+function hashState(state: string): string {
+  return createHash('sha256').update(state).digest('hex');
+}
+
+/**
+ * State OAuth HelloAsso en cours, stocké dans PostgreSQL
+ * (`helloasso_oauth_state`).
  *
- * **Pourquoi pas de DB / Redis** : la fenêtre d'utilisation est courte (le
- * temps que l'admin clique "autoriser" puis redirige), TTL ~10 min. Un Map
- * suffit en single-replica. Si on scale-out, migrer vers une table dédiée
- * (`helloasso_oauth_state`) ou Redis — l'interface reste la même.
+ * **Pourquoi en base** : l'API peut tourner en plusieurs copies (mode cluster,
+ * `API_WORKERS`). Le retour de HelloAsso arrive sur n'importe laquelle : un
+ * état gardé en mémoire par la copie qui a ouvert la mire serait introuvable
+ * une fois sur deux ou plus.
  *
- * **Single-use** : `consume(state)` retire l'entrée. Tout replay du callback
+ * **Au repos** : le `state` (preuve d'identité du callback) n'est stocké que
+ * sous forme d'empreinte SHA-256, le vérificateur PKCE est chiffré avec la clé
+ * des tokens HelloAsso. Une lecture de la table ne permet pas de rejouer une
+ * liaison.
+ *
+ * **Single-use** : `consume(state)` retire la ligne. Tout replay du callback
  * avec le même state échoue → protection anti-rejeu.
  *
- * **Cleanup** : lazy — on purge les entrées expirées à chaque opération.
- * Pas de timer global qui empêcherait le process Node de quitter en e2e.
+ * **Expiration** : jugée avec l'heure de PostgreSQL, commune à toutes les
+ * copies. Les lignes échues sont purgées à chaque nouvelle mire.
  */
 @Injectable()
 export class HelloAssoStateStore {
   private readonly logger = new Logger(HelloAssoStateStore.name);
-  private readonly entries = new Map<string, OAuthStateEntry>();
 
-  constructor(private readonly config: HelloAssoConfig) {}
+  constructor(
+    private readonly config: HelloAssoConfig,
+    private readonly dataSource: DataSource,
+  ) {}
 
-  put(state: string, entry: Omit<OAuthStateEntry, 'createdAt'>): void {
-    this.purgeExpired();
-    this.entries.set(state, { ...entry, createdAt: Date.now() });
+  async put(state: string, entry: Omit<OAuthStateEntry, 'createdAt'>): Promise<void> {
+    await this.dataSource.query(PURGE_SQL, [this.config.stateTtlSeconds]);
+    await this.dataSource.query(INSERT_SQL, [
+      hashState(state),
+      entry.userId,
+      encryptToken(entry.codeVerifier, this.config.tokenEncryptionKey),
+      entry.originClubId,
+    ]);
   }
 
   /**
    * Récupère l'entrée associée au state ET la retire (single-use).
    * Lance UnauthorizedException si state inconnu ou expiré.
    */
-  consume(state: string): OAuthStateEntry {
-    this.purgeExpired();
-    const entry = this.entries.get(state);
-    if (!entry) {
+  async consume(state: string): Promise<OAuthStateEntry> {
+    // TypeORM rend `[lignes, nombre]` pour un DELETE … RETURNING.
+    const [rows]: [ConsumedRow[], number] = await this.dataSource.query(CONSUME_SQL, [
+      hashState(state),
+      this.config.stateTtlSeconds,
+    ]);
+    const row = rows[0];
+    if (!row?.valid) {
       this.logger.warn(`consume: state not found or expired`);
       throw new UnauthorizedException('Invalid or expired OAuth state');
     }
-    this.entries.delete(state);
-    return entry;
-  }
-
-  /** Pour tests / debug uniquement. */
-  size(): number {
-    return this.entries.size;
-  }
-
-  private purgeExpired(): void {
-    const cutoff = Date.now() - this.config.stateTtlSeconds * 1000;
-    for (const [key, entry] of this.entries) {
-      if (entry.createdAt < cutoff) {
-        this.entries.delete(key);
-      }
-    }
+    return {
+      userId: row.user_id,
+      codeVerifier: decryptToken(row.code_verifier_encrypted, this.config.tokenEncryptionKey),
+      originClubId: row.origin_club_id,
+      createdAt: new Date(row.created_at).getTime(),
+    };
   }
 }
