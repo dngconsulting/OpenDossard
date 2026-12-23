@@ -159,18 +159,19 @@ docker exec -i "$DOCKER_CONTAINER_NAME" createdb -U "$DB_USER" "$TMP_DB"
 TMP_DB_CREATED=1
 
 echo "Restauration de $REMOTE_FILE dans $TMP_DB..."
-# strip_restrict : retire les meta-commandes \restrict / \unrestrict ajoutees par
-# les pg_dump recents (securite anti-injection). Necessaire car le psql du conteneur
-# de restore est plus ancien et ne les reconnait pas ("invalid command \restrict").
+# compat_pg12 : retire du dump ce que PostgreSQL 12 (conteneur) ne connait pas et
+# que les pg_dump recents ajoutent :
+#   - \restrict / \unrestrict (securite anti-injection) ;
+#   - SET transaction_timeout (pg_dump 17 et plus, cas des dumps de sd-120841).
 # Sans danger pour un dump de confiance (notre propre backup).
-strip_restrict() { sed -e '/^\\restrict /d' -e '/^\\unrestrict /d'; }
+compat_pg12() { sed -e '/^\\restrict /d' -e '/^\\unrestrict /d' -e '/^SET transaction_timeout = 0;$/d'; }
 
 if [[ "$REMOTE_FILE" == *.bz2 ]]; then
-    bunzip2 -c "$TMP_DUMP" | strip_restrict \
+    bunzip2 -c "$TMP_DUMP" | compat_pg12 \
         | docker exec -i "$DOCKER_CONTAINER_NAME" \
             psql -v ON_ERROR_STOP=1 -U "$DB_USER" -d "$TMP_DB" > /dev/null
 else
-    strip_restrict < "$TMP_DUMP" \
+    compat_pg12 < "$TMP_DUMP" \
         | docker exec -i "$DOCKER_CONTAINER_NAME" \
             psql -v ON_ERROR_STOP=1 -U "$DB_USER" -d "$TMP_DB" > /dev/null
 fi
