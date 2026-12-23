@@ -12,11 +12,15 @@ step_backup() {
   require_vars POSTGRES_DB POSTGRES_USER POSTGRES_PASSWORD \
     BACKUP_FTP_HOST BACKUP_FTP_USER BACKUP_FTP_DESTINATION BACKUP_FTP_PASSWORD
 
-  ensure_packages backup-manager postgresql-client curl bzip2
+  ensure_packages backup-manager curl bzip2
 
   if [ ! -d "$BACKUP_REPOSITORY" ]; then
     run install -d -m 770 "$BACKUP_REPOSITORY"
   fi
+
+  # Avant la configuration qui les désigne : pg_dump du conteneur PostgreSQL.
+  install_file "$INFRA_DIR/scripts/od-pg_dump" /usr/local/sbin/od-pg_dump 755
+  install_file "$INFRA_DIR/scripts/od-pg_dump" /usr/local/sbin/od-pg_dumpall 755
 
   # %q : chaque valeur est écrite sous une forme que bash relit à l'identique,
   # quels que soient les caractères du mot de passe.

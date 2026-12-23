@@ -1,0 +1,18 @@
+#!/usr/bin/env bash
+#
+# pg_dump du conteneur PostgreSQL, à utiliser à la place de celui du serveur.
+#
+#   od-pg_dump [options de pg_dump]          (od-pg_dumpall : même script)
+#
+# Le dump est ainsi toujours fait par la version exacte de la base. Celui du
+# serveur suit la version de Debian : en 17 sur Debian 13, il écrivait des
+# réglages que PostgreSQL 12 refuse à la restauration (23/12/2026).
+#
+# Le dump sort sur la sortie standard : « -f » écrirait dans le conteneur.
+# Mot de passe : BM_PGSQL_ADMINPASS, exporté par /etc/backup-manager.conf.
+
+set -euo pipefail
+
+export PGPASSWORD="${BM_PGSQL_ADMINPASS:-}"
+tool="$(basename "$0")"
+exec docker exec -e PGPASSWORD dossarddb "${tool#od-}" "$@"

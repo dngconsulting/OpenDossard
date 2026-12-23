@@ -110,9 +110,9 @@ hourly_backup() {
   partial="$HOSTNAME-horaire.partiel"
 
   # Le délai évite de rester en attente derrière une migration en cours.
-  PGPASSWORD="${BM_PGSQL_ADMINPASS:-}" pg_dump --lock-wait-timeout=60s \
+  "${pgdump:-/usr/local/sbin/od-pg_dump}" --lock-wait-timeout=60s \
     -h "${BM_PGSQL_HOST:-localhost}" -p "${BM_PGSQL_PORT:-5432}" \
-    -U "$BM_PGSQL_ADMINLOGIN" -f "$dump" "$BM_PGSQL_DATABASES" \
+    -U "$BM_PGSQL_ADMINLOGIN" "$BM_PGSQL_DATABASES" > "$dump" \
     || die "dump horaire : pg_dump a échoué, le précédent est conservé."
   tail -n 20 "$dump" | grep -q 'PostgreSQL database dump complete' \
     || die "dump horaire incomplet, le précédent est conservé."
