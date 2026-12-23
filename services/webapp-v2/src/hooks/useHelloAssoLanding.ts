@@ -32,6 +32,17 @@ const HELLOASSO_QUERY_KEYS = [
 ];
 
 /**
+ * État posé sur l'entrée d'historique d'un atterrissage HelloAsso : l'entrée
+ * précédente est la mire, un `navigate(-1)` y renverrait l'utilisateur. Porté
+ * par l'historique du navigateur, il survit à un rechargement de la page.
+ */
+const HELLOASSO_LANDING_STATE = { fromHelloAsso: true };
+
+export function isHelloAssoLanding(state: unknown): boolean {
+  return (state as Partial<typeof HELLOASSO_LANDING_STATE> | null)?.fromHelloAsso === true;
+}
+
+/**
  * Détecte un atterrissage post-callback HelloAsso (?status=success|error&...),
  * affiche le toast correspondant puis nettoie les query params de l'URL.
  *
@@ -126,7 +137,7 @@ export function useHelloAssoLanding(): {
 
     const next = new URLSearchParams(searchParams);
     HELLOASSO_QUERY_KEYS.forEach(k => next.delete(k));
-    setSearchParams(next, { replace: true });
+    setSearchParams(next, { replace: true, state: HELLOASSO_LANDING_STATE });
     // Pas de boucle infinie : on supprime `status` (la clé déclenchante) avant
     // setSearchParams → au re-run, l'early-return en haut quitte tout de suite.
     //

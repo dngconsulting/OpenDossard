@@ -9,7 +9,7 @@ import {
   Save,
 } from 'lucide-react';
 import { useState } from 'react';
-import { Link, useNavigate, useParams } from 'react-router-dom';
+import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 
 import { ClubManagers } from '@/components/clubs/ClubManagers';
 import { LastModificationInfo } from '@/components/common/LastModificationInfo';
@@ -27,6 +27,7 @@ import {
   useClubReferences,
 } from '@/hooks/useClubs';
 import { useHelloAssoStatus } from '@/hooks/useHelloAssoAuth';
+import { isHelloAssoLanding } from '@/hooks/useHelloAssoLanding';
 import useUserStore from '@/store/UserStore';
 import type { ClubType } from '@/types/clubs';
 import { isClubInDelegations } from '@/utils/user-management';
@@ -34,6 +35,7 @@ import { isClubInDelegations } from '@/utils/user-management';
 export default function ClubDetailPage() {
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
+  const location = useLocation();
   const isCreating = !id;
   const clubId = id ? parseInt(id, 10) : undefined;
 
@@ -85,6 +87,15 @@ export default function ClubDetailPage() {
     }
   };
 
+  // Au retour de la mire, l'entrée précédente de l'historique est HelloAsso.
+  const handleBack = () => {
+    if (isHelloAssoLanding(location.state)) {
+      navigate('/clubs', { replace: true });
+    } else {
+      navigate(-1);
+    }
+  };
+
   const breadcrumb = (
     <nav className="flex items-center gap-2 text-sm">
       <Link
@@ -108,7 +119,7 @@ export default function ClubDetailPage() {
 
   const toolbarLeft = (
     <div className="flex items-center gap-2">
-      <Button variant="outline" onClick={() => navigate(-1)}>
+      <Button variant="outline" onClick={handleBack}>
         <ArrowLeft className="h-4 w-4" /> Retour
       </Button>
     </div>
