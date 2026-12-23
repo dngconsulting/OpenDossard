@@ -4,6 +4,12 @@
 # contrôle leur taille sur le serveur.
 #
 #   od-upload-backups [--check]     --check : contrôle seulement, n'envoie rien
+#   od-upload-backups --hourly      dump immédiat, qui remplace le précédent
+#                                   dump horaire sur le FTP
+#
+# Le dump horaire limite à une heure les données perdues si le serveur tombe. Il
+# n'y en a qu'un : les dumps de backup-manager, eux, ne sont jamais remplacés,
+# pour qu'une suppression par erreur dans la base reste rattrapable.
 #
 # Pourquoi pas l'envoi intégré de backup-manager : il passe par Net::FTP (Perl),
 # qui ignore depuis le correctif CVE-2026-40558 l'adresse de transfert annoncée
@@ -25,6 +31,8 @@ CONF="${BACKUP_MANAGER_CONF:-/etc/backup-manager.conf}"
 MAX_AGE_DAYS=7
 # Deux dumps par jour : plus rien depuis 14 h = backup-manager est en panne.
 MAX_SILENCE_MINUTES=840
+# Un dump horaire manqué est toléré, pas deux.
+MAX_HOURLY_AGE_MINUTES=130
 
 log() { printf '[%s] %s\n' "$(date '+%F %T')" "$*"; }
 fail() {
@@ -36,10 +44,12 @@ die() { fail "$*"; exit 1; }
 ERRORS=0
 
 CHECK=0
+HOURLY=0
 case "${1:-}" in
   "") ;;
   --check) CHECK=1 ;;
-  *) echo "usage : od-upload-backups [--check]" >&2; exit 2 ;;
+  --hourly) HOURLY=1 ;;
+  *) echo "usage : od-upload-backups [--check | --hourly]" >&2; exit 2 ;;
 esac
 
 [ -r "$CONF" ] || die "$CONF illisible (à lancer en root)."
@@ -63,7 +73,7 @@ URL="${URL%/}/"
 
 # Un envoi manuel pendant celui du cron écrirait deux fois le même fichier.
 exec 9> /run/lock/od-upload-backups.lock
-flock -n 9 || die "un envoi est déjà en cours."
+flock -w 300 9 || die "un envoi est déjà en cours."
 
 # Mot de passe par l'entrée standard : jamais visible dans « ps ».
 ftp() {
@@ -78,6 +88,78 @@ ftp() {
 remote_list() { ftp "$URL" | tr -d '\r' | awk '/^-/ { print $NF, $5 }'; }
 remote_size() { awk -v n="$1" '$1 == n { print $2; exit }' <<<"$REMOTE"; }
 
+# Dumps horaires de cette machine présents sur le FTP, du plus ancien au plus
+# récent. Motif strict : c'est aussi la liste de ce que l'on s'autorise à effacer.
+# Nom : <machine>-HHhMM-horaire-pgsql-<base>.AAAAMMJJ.sql.bz2
+HOURLY_SUFFIX="horaire-pgsql-${BM_PGSQL_DATABASES:-}"
+remote_hourly() {
+  awk '{ print $1 }' <<<"$REMOTE" \
+    | { grep -E "^$HOSTNAME-[0-9]{2}h[0-9]{2}-$HOURLY_SUFFIX\.[0-9]{8}\.sql\.bz2$" || true; } \
+    | sort -t. -k2,2 -k1,1
+}
+
+hourly_backup() {
+  local work dump name partial size got old
+  [ -n "${BM_PGSQL_DATABASES:-}" ] && [ -n "${BM_PGSQL_ADMINLOGIN:-}" ] \
+    || die "accès PostgreSQL incomplet dans $CONF."
+  work="$(mktemp -d)"
+  # shellcheck disable=SC2064
+  trap "rm -rf '$work'" EXIT
+  dump="$work/dump.sql"
+  name="$HOSTNAME-$(date +%Hh%M)-$HOURLY_SUFFIX.$(date +%Y%m%d).sql.bz2"
+  partial="$HOSTNAME-horaire.partiel"
+
+  # Le délai évite de rester en attente derrière une migration en cours.
+  PGPASSWORD="${BM_PGSQL_ADMINPASS:-}" pg_dump --lock-wait-timeout=60s \
+    -h "${BM_PGSQL_HOST:-localhost}" -p "${BM_PGSQL_PORT:-5432}" \
+    -U "$BM_PGSQL_ADMINLOGIN" -f "$dump" "$BM_PGSQL_DATABASES" \
+    || die "dump horaire : pg_dump a échoué, le précédent est conservé."
+  tail -n 20 "$dump" | grep -q 'PostgreSQL database dump complete' \
+    || die "dump horaire incomplet, le précédent est conservé."
+  bzip2 "$dump"
+  dump="$dump.bz2"
+  size="$(stat -c %s "$dump")"
+
+  # Nom provisoire, ignoré par restore_db.sh : un envoi coupé ne peut pas être
+  # pris pour un dump. Le précédent n'est effacé qu'une fois le nouveau en place.
+  ftp -T "$dump" "$URL$partial" || ftp -T "$dump" "$URL$partial" || true
+  REMOTE="$(remote_list)" || die "relecture de $URL impossible, dump horaire non vérifié."
+  got="$(remote_size "$partial")"
+  [ "$got" = "$size" ] \
+    || die "dump horaire mal arrivé (${got:-absent}, attendu $size octets), le précédent est conservé."
+
+  # Commandes envoyées dès la connexion, donc relatives au dossier d'accueil.
+  local path="${DIR#/}"
+  path="${path%/}"
+  ftp -o /dev/null -Q "RNFR $path/$partial" -Q "RNTO $path/$name" "$URL" \
+    || die "dump horaire envoyé mais non renommé, le précédent est conservé."
+  REMOTE="$(remote_list)" || die "relecture de $URL impossible, dump horaire non vérifié."
+  [ "$(remote_size "$name")" = "$size" ] || die "$name introuvable après renommage."
+
+  while read -r old; do
+    if [ -z "$old" ] || [ "$old" = "$name" ]; then continue; fi
+    ftp -o /dev/null -Q "DELE $path/$old" "$URL" || fail "ancien dump horaire $old non effacé."
+  done < <(remote_hourly)
+
+  [ "$ERRORS" -eq 0 ] || exit 1
+  log "$name en place sur le FTP ($size octets)."
+}
+
+if [ "$HOURLY" = "1" ]; then
+  hourly_backup
+  exit 0
+fi
+
+# Le nom porte la date et l'heure du dump : pas besoin de celles du FTP.
+check_hourly() {
+  local last stamp
+  last="$(remote_hourly | tail -n 1)"
+  [ -n "$last" ] || { fail "aucun dump horaire sur le FTP."; return; }
+  stamp="$(sed -E 's/^.*-([0-9]{2})h([0-9]{2})-horaire-.*\.([0-9]{8})\.sql\.bz2$/\3 \1:\2/' <<<"$last")"
+  [ $(($(date +%s) - $(date -d "$stamp" +%s))) -le $((MAX_HOURLY_AGE_MINUTES * 60)) ] \
+    || fail "dump horaire trop ancien : $last"
+}
+
 # Les liens comptent aussi : backup-manager remplace par un lien un dump
 # identique au précédent.
 find_dumps() {
@@ -89,6 +171,7 @@ mapfile -t DUMPS < <(find_dumps -mtime "-$MAX_AGE_DAYS" | sort)
   || fail "aucun nouveau dump depuis $((MAX_SILENCE_MINUTES / 60)) h : backup-manager ne tourne plus ?"
 
 REMOTE="$(remote_list)" || die "lecture de $URL impossible."
+check_hourly
 
 expected=()
 sent=0

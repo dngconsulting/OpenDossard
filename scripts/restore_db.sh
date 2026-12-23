@@ -61,9 +61,9 @@ lister_contenu_ftp() {
     # On extrait le nom des fichiers (.listing au format "ls -l", /^-/ = fichiers
     # uniquement) puis on trie sur la DATE contenue dans le nom — source de verite
     # fiable, contrairement a la date FTP qui ambigue l'annee pour les vieux dumps.
-    # Nom = sd-161560-[NNh-]pgsql-dossarddb.YYYYMMDD.sql.bz2
-    #   -> decoupage par "." : champ 2 = YYYYMMDD (cle primaire)
-    #                          champ 1 = prefixe avec l'heure "NNh" (cle secondaire)
+    # Nom = <machine>-[HHh[MM-horaire]-]pgsql-dossarddb.YYYYMMDD.sql.bz2
+    #   -> cle de tri = YYYYMMDD puis HHMM, sans tenir compte de la machine : sinon
+    #      un dump de minuit de sd-161560 passerait apres celui de midi de sd-120841.
     # Filtre sur la signature d'un dump (YYYYMMDD.sql[.bz2]) : exclut readme.txt et
     # tout autre fichier parasite, et garantit une cle de tri (date) valide.
     # ( || true : ne pas faire echouer le pipeline sous pipefail si aucun dump )
@@ -71,7 +71,15 @@ lister_contenu_ftp() {
     # sinon il casse le grep ancre sur "$" et le tri.
     awk '/^-/ && NF >= 9 { nom = $9; for (i = 10; i <= NF; i++) nom = nom " " $i; gsub(/\r/, "", nom); print nom }' .listing \
         | { grep -E '[0-9]{8}\.sql(\.bz2)?$' || true; } \
-        | sort -t. -k2,2 -k1,1
+        | awk '{
+              split($0, p, "."); heure = "0000"
+              if (match(p[1], /-[0-9][0-9]h([0-9][0-9])?-/)) {
+                  heure = substr(p[1], RSTART + 1, RLENGTH - 2)
+                  sub(/h/, "", heure); heure = substr(heure "00", 1, 4)
+              }
+              print p[2] heure "\t" $0
+          }' \
+        | LC_ALL=C sort | cut -f2-
 
     rm -f .listing
 }

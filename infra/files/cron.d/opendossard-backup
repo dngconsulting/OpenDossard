@@ -1,9 +1,12 @@
 # Géré par infra/provision.sh — ne pas modifier sur le serveur.
 # Dump de la base deux fois par jour (minuit et midi), puis envoi sur le FTP
 # Dedibackup, même si le dump échoue : od-upload-backups le signale.
+# Chaque heure en plus, un dump unique qui remplace le précédent sur le FTP, pour
+# perdre au plus une heure de données. Minute décalée des autres tâches.
 # Configuration : /etc/backup-manager.conf.
 SHELL=/bin/sh
 PATH=/usr/local/sbin:/usr/local/bin:/sbin:/bin:/usr/sbin:/usr/bin
 
 0 0  * * * root /usr/sbin/backup-manager; /usr/local/sbin/od-upload-backups >> /var/log/opendossard-backup.log 2>&1
 0 12 * * * root /usr/sbin/backup-manager; /usr/local/sbin/od-upload-backups >> /var/log/opendossard-backup.log 2>&1
+35 * * * * root nice -n 10 /usr/local/sbin/od-upload-backups --hourly >> /var/log/opendossard-backup.log 2>&1
