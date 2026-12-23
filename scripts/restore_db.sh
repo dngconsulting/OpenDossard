@@ -32,7 +32,6 @@ db_exists() {  # vrai si la base $1 existe
 # la seule copie des donnees live ; elle est supprimee uniquement sur succes.
 cleanup() {
     [ -n "$TMP_DUMP" ] && rm -f "$TMP_DUMP"
-    rm -f .listing
     if [ "$TMP_DB_CREATED" = "1" ]; then
         terminate_connections "$TMP_DB" 2>/dev/null || true
         docker exec -i "$DOCKER_CONTAINER_NAME" dropdb -U "$DB_USER" "$TMP_DB" --if-exists 2>/dev/null || true
@@ -42,23 +41,32 @@ trap cleanup EXIT
 
 # Verification des variables d'environnement
 if [ -z "${FTP_LOGIN:-}" ] || [ -z "${FTP_PASSWORD:-}" ]; then
-    echo "Erreur : Les variables d'environnement FTP_LOGIN et FTP_PASSWORD doivent etre definies."
+    echo "Erreur : Les variables d'environnement FTP_LOGIN et FTP_PASSWORD doivent etre definies." >&2
     exit 1
 fi
+
+# Acces FTP par curl, comme infra/scripts/od-upload-backups : wget restait bloque
+# sur Dedibackup, sans erreur (23/12/2026). Mot de passe par l'entree standard :
+# jamais visible dans « ps ». Abandon si le transfert stagne pendant 30 s.
+ftp() {
+    local login="$FTP_LOGIN:$FTP_PASSWORD"
+    login="${login//\\/\\\\}"
+    login="${login//\"/\\\"}"
+    printf 'user = "%s"\n' "$login" \
+        | curl -sS --connect-timeout 15 --speed-limit 1 --speed-time 30 --max-time 900 \
+            --no-ftp-skip-pasv-ip -K - "$@"
+}
 
 # Fonction pour lister les fichiers du repertoire distant (du plus recent au plus ancien)
 lister_contenu_ftp() {
     echo "Listing des fichiers dans ftp://$FTP_SERVER$FTP_PATH/ (du plus ancien au plus recent)..." >&2
-    rm -f .listing
-    wget -q --user="$FTP_LOGIN" --password="$FTP_PASSWORD" \
-         --no-remove-listing -O /dev/null "ftp://$FTP_SERVER$FTP_PATH/"
-
-    if [ ! -f .listing ]; then
+    local listing
+    if ! listing="$(ftp "ftp://$FTP_SERVER$FTP_PATH/")"; then
         echo "Erreur : Impossible de lister le contenu du repertoire." >&2
         exit 1
     fi
 
-    # On extrait le nom des fichiers (.listing au format "ls -l", /^-/ = fichiers
+    # On extrait le nom des fichiers (liste au format "ls -l", /^-/ = fichiers
     # uniquement) puis on trie sur la DATE contenue dans le nom — source de verite
     # fiable, contrairement a la date FTP qui ambigue l'annee pour les vieux dumps.
     # Nom = <machine>-[HHh[MM-horaire]-]pgsql-dossarddb.YYYYMMDD.sql.bz2
@@ -69,7 +77,7 @@ lister_contenu_ftp() {
     # ( || true : ne pas faire echouer le pipeline sous pipefail si aucun dump )
     # gsub(/\r/...) : les lignes FTP se terminent en CRLF -> on retire le \r final,
     # sinon il casse le grep ancre sur "$" et le tri.
-    awk '/^-/ && NF >= 9 { nom = $9; for (i = 10; i <= NF; i++) nom = nom " " $i; gsub(/\r/, "", nom); print nom }' .listing \
+    awk '/^-/ && NF >= 9 { nom = $9; for (i = 10; i <= NF; i++) nom = nom " " $i; gsub(/\r/, "", nom); print nom }' <<<"$listing" \
         | { grep -E '[0-9]{8}\.sql(\.bz2)?$' || true; } \
         | awk '{
               split($0, p, "."); heure = "0000"
@@ -80,8 +88,6 @@ lister_contenu_ftp() {
               print p[2] heure "\t" $0
           }' \
         | LC_ALL=C sort | cut -f2-
-
-    rm -f .listing
 }
 
 # Sans argument : lister les backups disponibles
@@ -121,10 +127,7 @@ fi
 # ---------------------------------------------------------------------------
 TMP_DUMP="$(mktemp /tmp/restore_od.XXXXXX)"
 echo "Telechargement de $REMOTE_FILE..."
-wget -q --user="$FTP_LOGIN" --password="$FTP_PASSWORD" \
-     "ftp://$FTP_SERVER$FTP_PATH/$REMOTE_FILE" -O "$TMP_DUMP"
-
-if [ ! -s "$TMP_DUMP" ]; then
+if ! ftp -o "$TMP_DUMP" "ftp://$FTP_SERVER$FTP_PATH/$REMOTE_FILE" || [ ! -s "$TMP_DUMP" ]; then
     echo "Erreur : le telechargement de '$REMOTE_FILE' a echoue ou le fichier est vide."
     exit 1
 fi
