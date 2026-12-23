@@ -166,9 +166,10 @@ services:
       - /sys:/host/sys:ro
       - /etc/os-release:/host/etc/os-release:ro
       - /var/log:/host/var/log:ro
-      # Journal systemd de l'hôte aux chemins standards attendus par le plugin
-      # systemd-journal de Netdata (Logs Explorer). Persistant + volatile.
-      - /var/log/journal:/var/log/journal:ro
+      # Journal systemd de l'hôte, pour le plugin systemd-journal de Netdata (Logs
+      # Explorer). Le journal persistant est déjà lu par /host/var/log ci-dessus :
+      # le monter aussi dans /var/log/journal affiche chaque ligne en double.
+      # Seul le journal volatile reste à monter.
       - /run/log/journal:/run/log/journal:ro
       - /var/run/docker.sock:/var/run/docker.sock:ro
 
