@@ -57,16 +57,21 @@ fi
 log "migration vers $IMAGE : $CURRENT -> $VOLUME"
 docker pull -q "$IMAGE" >/dev/null || docker image inspect "$IMAGE" >/dev/null 2>&1 || die "image $IMAGE introuvable."
 
-# Identifiants repris du conteneur en place, passés par l'environnement : jamais
-# en argument, visible dans « ps ».
+# Identifiants du déploiement, ceux que l'API utilisera ; à défaut, ceux du conteneur
+# en place, vides s'il a été recréé à la main. Passés par l'environnement : jamais en
+# argument, visible dans « ps ».
 for var in POSTGRES_DB POSTGRES_USER POSTGRES_PASSWORD; do
-  value="$(docker exec "$DB" printenv "$var")" && [ -n "$value" ] || die "$var illisible dans $DB."
+  value="${!var:-}"
+  [ -n "$value" ] || value="$(docker exec "$DB" printenv "$var" || true)"
+  [ -n "$value" ] || die "$var absent du déploiement et du conteneur $DB."
   export "$var=$value"
 done
 unset value
 
 old_psql() { docker exec -i "$DB" psql -X -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB" "$@"; }
 new_psql() { docker exec -i "$NEW" psql -X -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB" "$@"; }
+
+old_psql -tAc 'SELECT 1' >/dev/null || die "connexion à l'ancienne base impossible avec ces identifiants."
 
 API_STOPPED=0
 DONE=0
