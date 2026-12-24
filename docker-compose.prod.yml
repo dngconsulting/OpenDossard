@@ -7,8 +7,10 @@ services:
     command: postgres -c jit=off
     volumes:
       - postgres16:/var/lib/postgresql/data:rw
+    # Jamais ouvert sur Internet : accès par tunnel SSH seulement.
+    #   ssh -N -L 15432:127.0.0.1:5432 <compte>@<serveur>, puis localhost:15432
     ports:
-      - "5432:5432"
+      - "127.0.0.1:5432:5432"
     restart: always
     logging:
       driver: json-file

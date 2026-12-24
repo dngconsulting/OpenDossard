@@ -53,10 +53,6 @@ done
 if [ -n "${EXPECTED_HOSTNAME:-}" ] && [ "$(hostname)" != "$EXPECTED_HOSTNAME" ]; then
   die "ce serveur s'appelle « $(hostname) », $ENVNAME attend « $EXPECTED_HOSTNAME » (infra/env/$ENVNAME.env)."
 fi
-case "$POSTGRES_PORT_PUBLIC" in
-  yes | no) ;;
-  *) die "POSTGRES_PORT_PUBLIC=$POSTGRES_PORT_PUBLIC : valeurs admises « yes » ou « no » (infra/env/$ENVNAME.env)." ;;
-esac
 # Nombre de copies d'api-v2 (mode cluster de Node), réglage par serveur dans
 # infra/env/<ENV>.env. Vide ou absent : valeur par défaut de
 # docker-compose.prod.yml (4 copies).
@@ -94,7 +90,7 @@ for v in $OPTIONAL; do
 done
 
 [ -z "$missing" ] || die "variable(s) manquante(s) :$missing"
-log "  Port PostgreSQL ouvert sur Internet : $POSTGRES_PORT_PUBLIC"
+
 if [ "$CHECK" = "1" ]; then
   log "Variables complètes."
   exit 0
@@ -104,24 +100,6 @@ command -v docker >/dev/null 2>&1 || die "Docker absent : lancer d'abord provisi
 [ -d "$APP_DIR/.git" ] || die "dépôt absent dans $APP_DIR : lancer d'abord provision.sh."
 cd "$APP_DIR"
 COMPOSE=(docker compose -f docker-compose.prod.yml)
-
-# Port PostgreSQL : docker-compose.prod.yml le publie sur toutes les adresses.
-# Pour le fermer, une surcharge hors du dépôt le limite à 127.0.0.1.
-COMPOSE_OVERRIDE="/etc/opendossard/compose.override.yml"
-if [ "$POSTGRES_PORT_PUBLIC" = "no" ]; then
-  install -d -m 700 /etc/opendossard
-  cat > "$COMPOSE_OVERRIDE" <<'YAML'
-# Géré par infra/deploy-direct.sh (POSTGRES_PORT_PUBLIC="no") — ne pas modifier.
-services:
-  dossarddb:
-    ports: !override
-      - "127.0.0.1:5432:5432"
-YAML
-  chmod 600 "$COMPOSE_OVERRIDE"
-  COMPOSE+=(-f "$COMPOSE_OVERRIDE")
-else
-  rm -f "$COMPOSE_OVERRIDE"
-fi
 
 log "── Code : branche $BRANCH"
 runuser -u "$APP_USER" -- git fetch origin "$BRANCH"
@@ -161,12 +139,10 @@ docker exec dossarddb pg_isready -U "$POSTGRES_USER" -d postgres >/dev/null 2>&1
 # Contrôle sur le conteneur réel, avant d'y charger des données.
 published="$(docker port dossarddb 5432/tcp 2>/dev/null | tr '\n' ' ')"
 log "  port 5432 publié sur : ${published:-aucune adresse}"
-if [ "$POSTGRES_PORT_PUBLIC" = "no" ]; then
-  case "$published" in
-    "127.0.0.1:5432 ") ;;
-    *) die "le port PostgreSQL devrait être limité à 127.0.0.1, il est publié sur : $published" ;;
-  esac
-fi
+case "$published" in
+  "127.0.0.1:5432 ") ;;
+  *) die "le port PostgreSQL devrait être limité à 127.0.0.1, il est publié sur : ${published:-aucune adresse}" ;;
+esac
 
 if [ -n "$RESTORE" ]; then
   log "── Restauration : $RESTORE"
