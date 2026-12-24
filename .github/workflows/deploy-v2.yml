@@ -275,8 +275,13 @@ jobs:
             # AVANT le `up` sinon Docker crée un dossier à la place du bind-mount.
             echo "${{ secrets.CONSOLE_USER }}:$(openssl passwd -apr1 '${{ secrets.CONSOLE_PASSWORD }}')" > config/console.htpasswd
 
-            # Pull the new v2 images + netdata
-            docker compose -f docker-compose.prod.yml pull api-v2 webapp-v2 netdata
+            # Pull the new images (avant toute coupure)
+            docker compose -f docker-compose.prod.yml pull dossarddb api-v2 webapp-v2 netdata website
+
+            # Changement de version majeure de PostgreSQL : copie les données dans le
+            # nouveau volume. Sans effet si c'est déjà fait. En cas d'échec, l'ancienne
+            # base et l'API restent en service et on s'arrête là.
+            bash scripts/upgrade_postgres.sh || exit 1
 
             # Migrations TypeORM : appliquées au démarrage du container par
             # l'app elle-même (`migrationsRun: true` dans app.module.ts). Si

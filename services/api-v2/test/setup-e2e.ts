@@ -31,7 +31,7 @@ export function getSeedHelper(): SeedHelper {
 
 beforeAll(async () => {
   // 1. Start PostgreSQL testcontainer on port 5433 (not 5432, to never collide with dev DB)
-  pgContainer = await new GenericContainer('postgres:12-alpine')
+  pgContainer = await new GenericContainer('postgres:16.16-alpine3.24')
     .withEnvironment({
       POSTGRES_DB: 'testdb',
       POSTGRES_USER: 'testuser',

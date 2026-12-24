@@ -6,7 +6,7 @@
 #
 # Le dump est ainsi toujours fait par la version exacte de la base. Celui du
 # serveur suit la version de Debian : en 17 sur Debian 13, il écrivait des
-# réglages que PostgreSQL 12 refuse à la restauration (23/12/2026).
+# réglages que le PostgreSQL 12 d'alors refusait à la restauration (23/12/2026).
 #
 # Le dump sort sur la sortie standard : « -f » écrirait dans le conteneur.
 # Mot de passe : BM_PGSQL_ADMINPASS, exporté par /etc/backup-manager.conf.

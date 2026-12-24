@@ -122,7 +122,7 @@ Graphiques filtrables en temps réel : participation par épreuve, club ou caté
 ### Backend (`services/api-v2`)
 
 - **NestJS 11** — framework Node.js modulaire
-- **TypeORM** + **PostgreSQL 12**
+- **TypeORM** + **PostgreSQL 16**
 - **Passport / JWT** — auth access + refresh token
 - **Swagger / OpenAPI** — documentation API auto-générée
 - **class-validator** + **class-transformer** — DTO validés

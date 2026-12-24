@@ -148,6 +148,8 @@ log "── Images"
 "${COMPOSE[@]}" pull dossarddb api-v2 webapp-v2 netdata website
 
 log "── Base"
+# Nouveau volume : créé vide sur un serveur neuf, rempli depuis l'ancien sinon.
+bash scripts/upgrade_postgres.sh
 "${COMPOSE[@]}" up -d dossarddb
 for _ in $(seq 1 30); do
   docker exec dossarddb pg_isready -U "$POSTGRES_USER" -d postgres >/dev/null 2>&1 && break
