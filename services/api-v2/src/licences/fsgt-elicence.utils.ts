@@ -15,6 +15,30 @@ type ElicenceCsvRow = {
   gender: string | undefined;
 };
 
+/**
+ * En-têtes sans lesquels aucune ligne n'est importable, avec leurs variantes
+ * selon la version de l'export.
+ */
+const REQUIRED_COLUMNS = [
+  ['Code adhérent', 'Numéro adhérent'],
+  ['Nom'],
+  ['Prénom'],
+  ['Genre', 'Civilité'],
+  ['Nom Club', 'Nom club'],
+  ['Saison'],
+];
+
+function assertRequiredColumns(header: string[]): void {
+  const missing = REQUIRED_COLUMNS.filter(names => !names.some(name => header.includes(name)));
+  if (missing.length > 0) {
+    throw new Error(
+      `ce n'est pas un export e-licence FSGT ou son encodage n'est pas reconnu, colonnes manquantes : ${missing
+        .map(([name]) => name)
+        .join(', ')}.`,
+    );
+  }
+}
+
 function stripBOM(content: string): string {
   return content.charCodeAt(0) === 0xfeff ? content.slice(1) : content;
 }
@@ -81,8 +105,10 @@ export function computeCateaFromBirthYear(
 
 /**
  * Parse e-licence CSV content into typed rows.
- * Uses csv-parse with columns:true so each row is an object keyed by header name.
+ * Uses csv-parse with named columns so each row is an object keyed by header name.
  * This handles quoted fields (containing ;) correctly — same approach as V1.
+ *
+ * @throws si une colonne obligatoire est absente de l'en-tête.
  */
 export function parseElicenceCsv(content: string): ElicenceCsvRow[] {
   const cleaned = stripBOM(content);
@@ -93,7 +119,10 @@ export function parseElicenceCsv(content: string): ElicenceCsvRow[] {
 
   const records: Record<string, string>[] = parse(cleaned, {
     delimiter,
-    columns: true,
+    columns: (header: string[]) => {
+      assertRequiredColumns(header);
+      return header;
+    },
     skip_empty_lines: true,
     trim: true,
     relax_column_count: true,

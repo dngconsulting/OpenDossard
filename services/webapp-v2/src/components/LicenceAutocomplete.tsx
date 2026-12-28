@@ -6,15 +6,18 @@ import { Badge } from '@/components/ui/badge';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
+import type { CompetitionType } from '@/config/federations';
 import { useSearchLicences } from '@/hooks/useSearchLicences';
 import { cn } from '@/lib/utils';
 import type { LicenceType } from '@/types/licences';
-import { isSaisonUpToDate } from '@/utils/licence';
+import { getLicenceCatev, isSaisonUpToDate } from '@/utils/licence';
 
 type LicenceAutocompleteProps = {
   value: LicenceType | null;
   onChange: (licence: LicenceType | null) => void;
   competitionFede?: string;
+  /** Détermine la catégorie de valeur affichée : CX sur un cyclo-cross, route sinon. */
+  competitionType?: CompetitionType;
   /**
    * Quand fourni, le backend joint le statut du paiement HelloAsso de chaque
    * licence renvoyée (subquery SQL, pas d'appel HTTP séparé). Le consommateur
@@ -58,10 +61,12 @@ function Avatar({ name, firstName, gender }: { name: string; firstName: string; 
 function LicenceItem({
   licence,
   competitionFede,
+  competitionType,
   onClick,
 }: {
   licence: LicenceType;
   competitionFede?: string;
+  competitionType?: CompetitionType;
   onClick: () => void;
 }) {
   const isSameFede = competitionFede && licence.fede === competitionFede;
@@ -110,7 +115,7 @@ function LicenceItem({
                 isSameFede && 'bg-primary/10 text-primary border-primary/20'
               )}
             >
-              {[licence.catev, licence.catea, licence.fede].filter(Boolean).join(' · ')}
+              {[getLicenceCatev(licence, competitionType), licence.catea, licence.fede].filter(Boolean).join(' · ')}
             </Badge>
             <span className="flex items-center gap-1">
               <Calendar className="h-3 w-3" />
@@ -154,6 +159,7 @@ export function LicenceAutocomplete({
   value,
   onChange,
   competitionFede,
+  competitionType,
   competitionId,
   disabled = false,
   error,
@@ -265,6 +271,7 @@ export function LicenceAutocomplete({
                       <LicenceItem
                         licence={licence}
                         competitionFede={competitionFede}
+                        competitionType={competitionType}
                         onClick={() => handleSelect(licence)}
                       />
                     </div>

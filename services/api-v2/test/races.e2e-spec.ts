@@ -434,6 +434,27 @@ describe('Races (e2e)', () => {
 
       expect(body.catev).toBe('1');
     });
+
+    it('épreuve CX : recopie la catégorie CX de la licence, pas la catégorie route', async () => {
+      await getApp()
+        .get(DataSource)
+        .getRepository(LicenceEntity)
+        .update(licences[2].id, { catev: '1', catevCX: '3' });
+
+      const body = await refresh(licences[2].id, competitions[1].id);
+
+      expect(body.catev).toBe('3');
+    });
+
+    // Sans catégorie CX sur la licence, pas de repli sur la catégorie route :
+    // l'engagement garde celle choisie à l'inscription.
+    it('épreuve CX : conserve la catégorie de l’engagement si la licence n’a pas de catégorie CX', async () => {
+      await setRaceCatev(races[2].id, '4');
+
+      const body = await refresh(licences[2].id, competitions[1].id);
+
+      expect(body.catev).toBe('4');
+    });
   });
 
   // ==================== POST /races/bulk-delete ====================

@@ -1,4 +1,5 @@
-import { FedeEnum, getCateaOptions } from '@/config/federations';
+import { FedeEnum, getCateaOptions, type CompetitionType } from '@/config/federations';
+import type { LicenceType } from '@/types/licences';
 
 const AGE_CATEGORIES = [
   { min: 3, max: 4, code: 'PUC' },
@@ -104,6 +105,16 @@ export const computeAgeCategory = (
   }
   return validValues.has('NC') ? 'NC' : '';
 };
+
+/**
+ * Catégorie de valeur d'une licence pour un type d'épreuve : catégorie CX sur un
+ * cyclo-cross (vide si non renseignée, sans repli sur la catégorie route),
+ * catégorie route sinon, y compris hors du contexte d'une épreuve.
+ */
+export const getLicenceCatev = (
+  licence: Pick<LicenceType, 'catev' | 'catevCX'>,
+  competitionType?: CompetitionType,
+): string => (competitionType === 'CX' ? licence.catevCX : licence.catev) || '';
 
 /**
  * Une licence est à jour si sa saison est l'année en cours ou une année future

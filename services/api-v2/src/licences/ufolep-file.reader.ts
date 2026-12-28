@@ -1,4 +1,5 @@
 import { parse } from 'csv-parse/sync';
+import { decodeCsvBuffer } from './csv-decoder';
 import { readXlsxRows } from './xlsx-reader';
 import {
   ELICENCE_TYPES,
@@ -64,19 +65,15 @@ function decodeCsv(buffer: Buffer): string {
   if (buffer.includes(0)) {
     throw new UfolepFileError("ce n'est ni un classeur xlsx ni un fichier csv.");
   }
-  try {
-    return new TextDecoder('utf-8', { fatal: true }).decode(buffer).replace(/^\uFEFF/, '');
-  } catch {
-    // Pas de l'UTF-8 : export Excel Windows (Windows-1252), à condition que
-    // le résultat ne trahisse pas un autre encodage.
-    const text = new TextDecoder('windows-1252').decode(buffer);
-    if (isWrongEncoding(text)) {
-      throw new UfolepFileError(
-        `encodage non reconnu (probablement « CSV Macintosh »), les accents seraient corrompus. ${FIX_HINT}`,
-      );
-    }
-    return text;
+  const { text, encoding } = decodeCsvBuffer(buffer);
+  // Windows-1252 (export Excel Windows) : à condition que le résultat ne
+  // trahisse pas un autre encodage.
+  if (encoding === 'windows-1252' && isWrongEncoding(text)) {
+    throw new UfolepFileError(
+      `encodage non reconnu (probablement « CSV Macintosh »), les accents seraient corrompus. ${FIX_HINT}`,
+    );
   }
+  return text;
 }
 
 function readCsvRows(buffer: Buffer): Record<string, string>[] {

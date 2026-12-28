@@ -4,6 +4,7 @@ import { Repository, In } from 'typeorm';
 import { LicenceEntity } from './entities/licence.entity';
 import { ClubEntity } from '../clubs/entities/club.entity';
 import { ImportResultDto } from './dto';
+import { decodeCsvBuffer } from './csv-decoder';
 import {
   computeCateaFromBirthYear,
   extractBirthYear,
@@ -34,10 +35,10 @@ export class FsgtImportService {
   /**
    * Importe les licences FSGT depuis un export CSV e-licence (Exalto)
    */
-  async importFromCsv(fileContent: string, author?: string): Promise<ImportResultDto> {
+  async importFromCsv(fileContent: Buffer, author?: string): Promise<ImportResultDto> {
     let elicences: FsgtELicence[];
     try {
-      elicences = parseElicenceCsv(fileContent);
+      elicences = parseElicenceCsv(decodeCsvBuffer(fileContent).text);
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
       throw new BadRequestException(`Erreur de parsing CSV : ${message}`);

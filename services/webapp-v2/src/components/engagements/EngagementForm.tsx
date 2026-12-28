@@ -24,7 +24,7 @@ import { useEngage } from '@/hooks/useRaces';
 import { cn } from '@/lib/utils';
 import type { LicenceType } from '@/types/licences';
 import type { RaceRowType } from '@/types/races';
-import { isSaisonUpToDate } from '@/utils/licence';
+import { getLicenceCatev, isSaisonUpToDate } from '@/utils/licence';
 
 type EngagementFormProps = {
   competitionId: number;
@@ -53,12 +53,7 @@ export function EngagementForm({
   const engageMutation = useEngage();
 
   // Catégorie pré-remplie depuis la licence (pour l'ajouter aux options si absente)
-  const licenceCatevValue = useMemo(() => {
-    if (!selectedLicence) {return '';}
-    return competitionType === 'CX'
-      ? selectedLicence.catevCX || selectedLicence.catev
-      : selectedLicence.catev;
-  }, [selectedLicence, competitionType]);
+  const licenceCatevValue = selectedLicence ? getLicenceCatev(selectedLicence, competitionType) : '';
 
   // Options de catégorie : catégories de la course courante + catégories fédération
   const { customCategories, fedeCategories } = useMemo(() => {
@@ -102,9 +97,7 @@ export function EngagementForm({
   // Quand on sélectionne une licence, pré-remplir la catégorie depuis la licence
   useEffect(() => {
     if (selectedLicence) {
-      const licenceCatev =
-        competitionType === 'CX' ? selectedLicence.catevCX || selectedLicence.catev : selectedLicence.catev;
-      setCatev(licenceCatev || '');
+      setCatev(getLicenceCatev(selectedLicence, competitionType));
       setShowFedeWarning(selectedLicence.fede !== competitionFede);
       setShowSaisonWarning(!isSaisonUpToDate(selectedLicence.saison));
     } else {
@@ -180,6 +173,7 @@ export function EngagementForm({
             value={selectedLicence}
             onChange={setSelectedLicence}
             competitionFede={competitionFede}
+            competitionType={competitionType}
             competitionId={competitionId}
             error={isLicenceAlreadyEngaged ? ' ' : undefined}
             required

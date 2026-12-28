@@ -194,13 +194,14 @@ export class RacesService {
     }
 
     // Mise à jour depuis la licence. Un NL n'a pas de catégorie de valeur :
-    // l'engagement garde celle choisie à l'inscription.
+    // l'engagement garde celle choisie à l'inscription. De même sur une épreuve CX
+    // si la licence n'a pas de catégorie CX : pas de repli sur la catégorie route.
     race.club = licence.club;
     race.catea = licence.catea;
     if (licence.fede !== Federation.NL) {
       race.catev =
         race.competition?.competitionType === CompetitionType.CX
-          ? licence.catevCX || licence.catev
+          ? licence.catevCX || race.catev
           : licence.catev;
     }
     this.stampAudit(race, author);

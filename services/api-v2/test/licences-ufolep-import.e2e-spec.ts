@@ -113,7 +113,11 @@ describe('Import e-licence UFOLEP (e2e)', () => {
       request(getApp().getHttpServer())
         .post(`${API}/import-fsgt`)
         .set('Authorization', `Bearer ${adminToken}`)
-        .attach('file', Buffer.from('Nom;Prénom\n'), 'fsgt.csv');
+        .attach(
+          'file',
+          Buffer.from('Code adhérent;Nom;Prénom;Genre;Nom Club;Saison\n'),
+          'fsgt.csv',
+        );
 
     it('un admin rattaché à la seule FSGT ne peut pas importer de l’UFOLEP', async () => {
       await setAdminFederations([Federation.FSGT]);
@@ -148,6 +152,18 @@ describe('Import e-licence UFOLEP (e2e)', () => {
         '"2";"ignorée";"12345678";"DUPONT";"Jean";"CLUB INCONNU";"Club ""CLUB INCONNU"" introuvable";""',
         '"3";"ignorée";"";"SANS";"Numero";"CLUB INCONNU";"Champs obligatoires manquants (numéro, prénom, nom, genre, club elicence ou saison)";""',
       ]);
+    });
+
+    it('l’import FSGT refuse en bloc un fichier sans les colonnes attendues', async () => {
+      const res = await request(getApp().getHttpServer())
+        .post(`${API}/import-fsgt`)
+        .set('Authorization', `Bearer ${adminToken}`)
+        .attach('file', Buffer.from('Nom;Nom Club;Saison\nDUPONT;VC TEST;2027'), 'fsgt.csv')
+        .expect(400);
+
+      expect((res.body as { message: string }).message).toContain(
+        'colonnes manquantes : Code adhérent, Prénom, Genre',
+      );
     });
 
     it('un admin sans fédération ou rattaché aux deux importe les deux', async () => {

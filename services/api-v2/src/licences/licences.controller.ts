@@ -195,8 +195,7 @@ confirmer l'identité du coureur avant engagement. Retourne un DTO restreint
     @CurrentUser() user: AuthenticatedUser,
   ): Promise<ImportResultDto> {
     await this.authorizationService.assertFederationAccess(user, Federation.FSGT);
-    const content = file.buffer.toString('utf-8');
-    return this.fsgtImportService.importFromCsv(content, user.email);
+    return this.fsgtImportService.importFromCsv(file.buffer, user.email);
   }
 
   @Post('import-ufolep')

@@ -82,7 +82,26 @@ describe('normalizeSaison', () => {
 
 describe('parseElicenceCsv — saison', () => {
   it('gère dans un même fichier l’année simple et l’année double', () => {
-    const csv = ['Nom;Prénom;Saison', 'DUPONT;Jean;2026', 'MARTIN;Paul;2025-2026'].join('\n');
+    const csv = [
+      'Code adhérent;Nom;Prénom;Genre;Nom Club;Saison',
+      '1;DUPONT;Jean;M;VC TEST;2026',
+      '2;MARTIN;Paul;M;VC TEST;2025-2026',
+    ].join('\n');
     expect(parseElicenceCsv(csv).map(r => r.saison)).toEqual(['2026', '2026']);
+  });
+});
+
+describe('parseElicenceCsv — colonnes obligatoires', () => {
+  it.each([
+    'Code adhérent;Nom;Prénom;Genre;Nom Club;Saison',
+    'Numéro adhérent;Nom;Prénom;Civilité;Nom club;Saison',
+  ])('accepte les variantes d’en-têtes : %s', header => {
+    expect(parseElicenceCsv(`${header}\n1;DUPONT;Jean;M;VC TEST;2026`)).toHaveLength(1);
+  });
+
+  it('refuse le fichier en nommant les colonnes manquantes', () => {
+    expect(() => parseElicenceCsv('Nom;Saison;Nom Club\nDUPONT;2026;VC TEST')).toThrow(
+      'colonnes manquantes : Code adhérent, Prénom, Genre',
+    );
   });
 });

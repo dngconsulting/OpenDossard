@@ -1,3 +1,4 @@
+import { BadRequestException } from '@nestjs/common';
 import { Repository } from 'typeorm';
 import { FsgtImportService } from './fsgt-import.service';
 import { LicenceEntity } from './entities/licence.entity';
@@ -45,7 +46,7 @@ describe('FsgtImportService — catégorie d’âge selon la saison de la licenc
   });
 
   it('création : né en 2012, saison 2027 → Cadet', async () => {
-    const { summary } = await service.importFromCsv(CSV);
+    const { summary } = await service.importFromCsv(Buffer.from(CSV));
 
     expect(summary.created).toBe(1);
     expect(saved[0]).toMatchObject({ catea: 'C', saison: '2027', birthYear: '2012' });
@@ -66,7 +67,7 @@ describe('FsgtImportService — catégorie d’âge selon la saison de la licenc
       } as LicenceEntity,
     ];
 
-    const { summary } = await service.importFromCsv(CSV);
+    const { summary } = await service.importFromCsv(Buffer.from(CSV));
 
     expect(summary.updated).toBe(1);
     expect(saved).toHaveLength(1);
@@ -88,8 +89,34 @@ describe('FsgtImportService — catégorie d’âge selon la saison de la licenc
       } as LicenceEntity,
     ];
 
-    await service.importFromCsv(CSV);
+    await service.importFromCsv(Buffer.from(CSV));
 
+    expect(saved).toHaveLength(0);
+  });
+
+  it('lit un export Windows-1252 : accents des en-têtes et des noms conservés', async () => {
+    // latin1 = Windows-1252 pour ces caractères (é = octet 0xE9).
+    const { summary } = await service.importFromCsv(Buffer.from(CSV, 'latin1'));
+
+    expect(summary).toMatchObject({ created: 1, skipped: 0 });
+    expect(saved[0]).toMatchObject({ licenceNumber: '123456', firstName: 'Léo' });
+  });
+
+  it('lit un export UTF-8 avec BOM', async () => {
+    const { summary } = await service.importFromCsv(Buffer.from('\u{FEFF}' + CSV));
+
+    expect(summary.created).toBe(1);
+    expect(saved[0].firstName).toBe('Léo');
+  });
+
+  it('refuse en bloc un fichier à l’encodage non reconnu (Mac Roman)', async () => {
+    // é = octet 0x8E en Mac Roman.
+    const macRoman = Buffer.from(CSV, 'latin1').map(byte => (byte === 0xe9 ? 0x8e : byte));
+
+    const refused = service.importFromCsv(Buffer.from(macRoman));
+
+    await expect(refused).rejects.toThrow(BadRequestException);
+    await expect(refused).rejects.toThrow('colonnes manquantes : Code adhérent, Prénom');
     expect(saved).toHaveLength(0);
   });
 });
