@@ -17,7 +17,10 @@ import { PasswordResetService } from './password-reset.service';
 import { LocalAuthGuard } from './guards/local-auth.guard';
 import { JwtAuthGuard } from './guards/jwt-auth.guard';
 import { JwtRefreshGuard } from './guards/jwt-refresh.guard';
+import { RolesGuard } from './guards/roles.guard';
 import { CurrentUser } from './decorators/current-user.decorator';
+import { Roles } from './decorators/roles.decorator';
+import { Role } from '../common/enums';
 import {
   AuthResponseDto,
   ChangePasswordDto,
@@ -106,14 +109,19 @@ export class AuthController {
     return this.authService.updateProfile(userId, dto);
   }
 
+  // Backoffice uniquement. Le compte technique de l'app mobile (rôle MOBILE) est
+  // partagé et son mot de passe est distribué aux téléphones : le connaître ne
+  // doit pas permettre de le changer, sinon plus aucun anonyme ne se connecte.
   @Post('change-password')
-  @UseGuards(JwtAuthGuard)
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles(Role.SUPER_ADMIN, Role.ADMIN, Role.ORGANISATEUR)
   @HttpCode(HttpStatus.OK)
   @ApiBearerAuth('JWT-auth')
   @ApiOperation({ summary: 'Change current user password' })
   @ApiBody({ type: ChangePasswordDto })
   @ApiResponse({ status: 200, description: 'Password changed' })
   @ApiResponse({ status: 401, description: 'Unauthorized' })
+  @ApiResponse({ status: 403, description: 'Compte sans rôle backoffice (ex. MOBILE)' })
   async changePassword(
     @CurrentUser('id') userId: number,
     @Body() dto: ChangePasswordDto,

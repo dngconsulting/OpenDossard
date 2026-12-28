@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import * as request from 'supertest';
+import { DataSource } from 'typeorm';
 
 import { getApp, getAuthHelper, getSeedHelper } from './setup-e2e';
 
@@ -118,6 +119,27 @@ describe('Mot de passe : exposition et authentification (e2e)', () => {
 
       await login(email, newPassword).expect(200);
       await login(email, currentPassword).expect(401);
+    });
+
+    it('change-password refusé à un compte MOBILE, même avec le bon mot de passe actuel', async () => {
+      const currentPassword = randomUUID();
+      const newPassword = randomUUID();
+      const { id, email } = await createUser(currentPassword);
+      await getApp()
+        .get(DataSource)
+        .query(`UPDATE "user" SET roles = 'MOBILE' WHERE id = $1`, [id]);
+      const token = (
+        (await login(email, currentPassword).expect(200)).body as { accessToken: string }
+      ).accessToken;
+
+      await http()
+        .post('/api/v2/auth/change-password')
+        .set('Authorization', `Bearer ${token}`)
+        .send({ currentPassword, newPassword })
+        .expect(403);
+
+      await login(email, currentPassword).expect(200);
+      await login(email, newPassword).expect(401);
     });
   });
 });
