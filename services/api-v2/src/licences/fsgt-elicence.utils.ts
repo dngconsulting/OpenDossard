@@ -32,9 +32,9 @@ function assertRequiredColumns(header: string[]): void {
   const missing = REQUIRED_COLUMNS.filter(names => !names.some(name => header.includes(name)));
   if (missing.length > 0) {
     throw new Error(
-      `ce n'est pas un export e-licence FSGT ou son encodage n'est pas reconnu, colonnes manquantes : ${missing
+      `ce n'est pas un export e-licence FSGT ou son encodage n'est pas reconnu (UTF-16, Macintosh…), colonnes manquantes : ${missing
         .map(([name]) => name)
-        .join(', ')}.`,
+        .join(', ')}. Enregistrez-le en « CSV UTF-8 » ou fournissez l'export e-licence d'origine.`,
     );
   }
 }

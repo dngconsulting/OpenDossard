@@ -117,6 +117,15 @@ describe('FsgtImportService — catégorie d’âge selon la saison de la licenc
 
     await expect(refused).rejects.toThrow(BadRequestException);
     await expect(refused).rejects.toThrow('colonnes manquantes : Code adhérent, Prénom');
+    await expect(refused).rejects.toThrow('Enregistrez-le en « CSV UTF-8 »');
+    expect(saved).toHaveLength(0);
+  });
+
+  it('refuse en bloc un fichier UTF-16 (« Texte Unicode » d’Excel)', async () => {
+    const refused = service.importFromCsv(Buffer.from('\u{FEFF}' + CSV, 'utf16le'));
+
+    await expect(refused).rejects.toThrow(BadRequestException);
+    await expect(refused).rejects.toThrow("encodage n'est pas reconnu (UTF-16, Macintosh…)");
     expect(saved).toHaveLength(0);
   });
 });
