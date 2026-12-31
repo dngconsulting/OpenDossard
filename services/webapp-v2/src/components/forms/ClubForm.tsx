@@ -30,6 +30,7 @@ import { useCreateClub, useUpdateClub } from '@/hooks/useClubs';
 import { FEDERATION_OPTIONS } from '@/types/api';
 import type { ClubType, ClubReferences } from '@/types/clubs';
 import { useDepartments } from '@/hooks/useDepartments';
+import { externalClubNameLabel } from '@/utils/club-name';
 
 const createFormSchema = (isCreating: boolean) =>
   z.object({
@@ -179,7 +180,11 @@ export const ClubForm = ({
                     <StringField field="shortName" form={form} label="Nom court" />
                     <StringField field="longName" form={form} label="Nom long" required />
                   </div>
-                  <StringField field="elicenceName" form={form} label="Nom eLicence" />
+                  <StringField
+                    field="elicenceName"
+                    form={form}
+                    label={externalClubNameLabel(form.watch('fede'))}
+                  />
                   <StringField
                     field="helloAssoSlug"
                     form={form}

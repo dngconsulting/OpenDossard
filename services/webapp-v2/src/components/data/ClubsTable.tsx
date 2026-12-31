@@ -4,10 +4,12 @@ import { DEPT_FILTER_OPTIONS, FEDE_FILTER_OPTIONS } from '@/config/federations';
 import { useAccessibleClubs } from '@/hooks/useClubs';
 import type { ClubType } from '@/types/clubs';
 import type { PaginationMeta } from '@/types/users';
+import { externalClubNameHeader } from '@/utils/club-name';
 
 import type { ColumnDef } from '@tanstack/react-table';
+import { useMemo } from 'react';
 
-const columns: ColumnDef<ClubType>[] = [
+const buildColumns = (fedeFilter: string | undefined): ColumnDef<ClubType>[] => [
   {
     accessorKey: 'id',
     header: 'ID',
@@ -45,7 +47,7 @@ const columns: ColumnDef<ClubType>[] = [
   },
   {
     accessorKey: 'elicenceName',
-    header: 'Nom eLicence/Exalto',
+    header: externalClubNameHeader(fedeFilter),
     size: 300,
   },
 ];
@@ -73,6 +75,8 @@ type Props = {
 
 export const ClubsTable = ({ clubs, isLoading, pagination, sorting, serverFilters, onFilterChange, getEditClubHref, onDeleteClub }: Props) => {
   const { canEditClub } = useAccessibleClubs();
+  const fedeFilter = serverFilters?.fede;
+  const columns = useMemo(() => buildColumns(fedeFilter), [fedeFilter]);
 
   return (
     <DataTable
