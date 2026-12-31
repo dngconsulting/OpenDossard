@@ -18,8 +18,9 @@ export class ImportResultDto {
   saison?: string;
   summary: ImportSummaryDto;
   /**
-   * Rapport CSV (séparateur `;`) : ligne, resultat, numero_licence, nom,
-   * prenom, club, detail, avertissements.
+   * Rapport CSV (séparateur `;`) : resultat, club, departement_club, nom,
+   * prenom, numero_licence, detail, avertissements, ligne. Trié par club,
+   * résultat, nom puis prénom.
    */
   report: string;
 }

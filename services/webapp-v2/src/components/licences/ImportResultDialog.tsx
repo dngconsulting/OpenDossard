@@ -76,8 +76,9 @@ export function ImportResultDialog({ label, result, onDownload, onClose }: Props
         </div>
 
         <p className="text-sm text-muted-foreground">
-          Le détail de chaque ligne (numéro de licence, nom, prénom, club, changements et
-          avertissements) est dans le rapport CSV, qui vient d&apos;être téléchargé.
+          Le détail de chaque ligne (numéro de licence, nom, prénom, club et son département,
+          changements et avertissements) est dans le rapport CSV, trié par club puis par résultat,
+          qui vient d&apos;être téléchargé.
         </p>
 
         <DialogFooter>

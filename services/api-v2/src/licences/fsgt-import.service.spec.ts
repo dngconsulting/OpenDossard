@@ -35,7 +35,14 @@ describe('FsgtImportService — catégorie d’âge selon la saison de la licenc
     } as unknown as Repository<LicenceEntity>;
     const clubRepository = {
       find: jest.fn(() =>
-        Promise.resolve([{ elicenceName: 'VC TEST', longName: 'Vélo Club Test' }]),
+        Promise.resolve([
+          {
+            elicenceName: 'VC TEST',
+            longName: 'Vélo Club Test',
+            dept: '31',
+            fede: Federation.FSGT,
+          },
+        ]),
       ),
     } as unknown as Repository<ClubEntity>;
     service = new FsgtImportService(licenceRepository, clubRepository);
@@ -92,6 +99,38 @@ describe('FsgtImportService — catégorie d’âge selon la saison de la licenc
     await service.importFromCsv(Buffer.from(CSV));
 
     expect(saved).toHaveLength(0);
+  });
+
+  it('rapport : département du club OD, à défaut celui du comité départemental du fichier', async () => {
+    const csv = [
+      'Code adhérent;Nom;Prénom;Genre;Saison;Nom Club;Code Comité Départemental',
+      '1;CONNU;Léo;M;2027;VC TEST;82',
+      '2;INCONNU;Léa;F;2027;CLUB ABSENT;9',
+    ].join('\n');
+
+    const { report } = await service.importFromCsv(Buffer.from(csv));
+
+    expect(report).toContain('"Vélo Club Test";"31";"CONNU";"Léo"');
+    expect(report).toContain('"CLUB ABSENT";"09";"INCONNU";"Léa"');
+  });
+
+  it('rapport : licence existante dont le club du fichier est inconnu, département de son club OD', async () => {
+    stored = [
+      {
+        licenceNumber: '1',
+        name: 'CONNU',
+        firstName: 'Léo',
+        club: 'Vélo Club Test',
+      } as LicenceEntity,
+    ];
+    const csv = [
+      'Code adhérent;Nom;Prénom;Genre;Saison;Nom Club;Code Comité Départemental',
+      '1;CONNU;Léo;M;2027;CLUB ABSENT;82',
+    ].join('\n');
+
+    const { report } = await service.importFromCsv(Buffer.from(csv));
+
+    expect(report).toContain('"Vélo Club Test";"31";"CONNU";"Léo"');
   });
 
   it('lit un export Windows-1252 : accents des en-têtes et des noms conservés', async () => {

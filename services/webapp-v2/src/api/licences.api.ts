@@ -35,7 +35,7 @@ export type ImportResult = {
     clubsLinked: number;
     clubsCreated: number;
   };
-  /** Rapport CSV : une ligne par ligne du fichier, puis les clubs créés ou liés. */
+  /** Rapport CSV : une ligne par ligne du fichier et par club créé ou lié, triées par club puis résultat. */
   report: string;
 };
 

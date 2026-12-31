@@ -1,8 +1,8 @@
 /**
  * Rapport d'un import de licences (FSGT ou UFOLEP) : une ligne par ligne du
- * fichier importé, puis une ligne par club créé ou lié. Il est renvoyé en CSV
- * plutôt qu'en listes JSON, pour ne pas faire afficher des milliers de lignes
- * au navigateur.
+ * fichier importé, plus une ligne par club créé ou lié, triées par club
+ * puis par résultat. Il est renvoyé en CSV plutôt qu'en listes JSON, pour ne pas
+ * faire afficher des milliers de lignes au navigateur.
  */
 export const IMPORT_RESULT = {
   created: 'créée',
@@ -23,6 +23,8 @@ export type ImportReportRow = {
   name?: string | null;
   firstName?: string | null;
   club?: string | null;
+  /** Département du club, à ne pas confondre avec celui du licencié. */
+  clubDept?: string | null;
   /** Changements appliqués, ou motif d'une ligne ignorée. */
   detail?: string;
   warnings: string[];
@@ -39,14 +41,15 @@ export type ImportSummary = {
 };
 
 const HEADER = [
-  'ligne',
   'resultat',
-  'numero_licence',
+  'club',
+  'departement_club',
   'nom',
   'prenom',
-  'club',
+  'numero_licence',
   'detail',
   'avertissements',
+  'ligne',
 ];
 
 const SEPARATOR = ';';
@@ -95,20 +98,54 @@ export function joinDetails(items: string[]): string {
   return items.join(LIST_SEPARATOR);
 }
 
-/** CSV du rapport : séparateur `;`, fins de ligne CRLF, sans BOM. */
+/** Ordre des résultats au sein d'un club : les lignes à traiter d'abord, le club lui-même à la fin. */
+const RESULT_ORDER: ImportResultLabel[] = [
+  IMPORT_RESULT.skipped,
+  IMPORT_RESULT.updated,
+  IMPORT_RESULT.created,
+  IMPORT_RESULT.unchanged,
+  IMPORT_RESULT.clubCreated,
+  IMPORT_RESULT.clubLinked,
+];
+
+const collator = new Intl.Collator('fr', { sensitivity: 'base', numeric: true });
+
+/** Ordre alphabétique sans tenir compte de la casse ni des accents, valeurs vides à la fin. */
+function compareText(left: string | null | undefined, right: string | null | undefined): number {
+  if (!left || !right) return Number(!left) - Number(!right);
+  return collator.compare(left, right);
+}
+
+/**
+ * Tri du rapport : un bloc par club, puis résultat, nom, prénom. Le département
+ * sépare deux clubs homonymes ; le numéro de ligne départage les égalités.
+ */
+function compareRows(left: ImportReportRow, right: ImportReportRow): number {
+  return (
+    compareText(left.club, right.club) ||
+    compareText(left.clubDept, right.clubDept) ||
+    RESULT_ORDER.indexOf(left.result) - RESULT_ORDER.indexOf(right.result) ||
+    compareText(left.name, right.name) ||
+    compareText(left.firstName, right.firstName) ||
+    (left.line ?? 0) - (right.line ?? 0)
+  );
+}
+
+/** CSV du rapport, trié : séparateur `;`, fins de ligne CRLF, sans BOM. */
 export function buildImportReportCsv(rows: ImportReportRow[]): string {
   const lines = [HEADER.map(cell).join(SEPARATOR)];
-  for (const row of rows) {
+  for (const row of [...rows].sort(compareRows)) {
     lines.push(
       [
-        row.line,
         row.result,
-        row.licenceNumber,
+        row.club,
+        row.clubDept,
         row.name,
         row.firstName,
-        row.club,
+        row.licenceNumber,
         row.detail,
         joinDetails(row.warnings),
+        row.line,
       ]
         .map(cell)
         .join(SEPARATOR),

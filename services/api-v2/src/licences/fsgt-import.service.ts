@@ -79,6 +79,7 @@ export class FsgtImportService {
     // Une ligne de rapport par ligne du fichier (la ligne 1 est l'en-tête).
     const rows: ImportReportRow[] = [];
     for (const [index, elicence] of elicences.entries()) {
+      const knownClub = clubByElicenceName.get(elicence.elicenceClubName ?? '');
       const row: ImportReportRow = {
         line: index + 2,
         result: IMPORT_RESULT.unchanged,
@@ -86,6 +87,8 @@ export class FsgtImportService {
         name: elicence.name,
         firstName: elicence.firstName,
         club: elicence.elicenceClubName,
+        // Club inconnu d'OD : le comité départemental du fichier.
+        clubDept: knownClub?.dept || (elicence.dept && formatDepartement(elicence.dept)),
         warnings: [],
       };
       rows.push(row);
@@ -129,6 +132,14 @@ export class FsgtImportService {
 
       if (existing) {
         await this.updateExistingLicence(existing, elicence, row, author, clubByElicenceName);
+        // Club du fichier inconnu d'OD : la licence garde son club, le rapport
+        // porte le département de celui-ci (sauf clubs homonymes, indécidable).
+        if (!knownClub) {
+          const sameName = allClubs.filter(
+            club => club.fede === Federation.FSGT && club.longName === row.club,
+          );
+          if (sameName.length === 1) row.clubDept = sameName[0].dept;
+        }
       } else {
         await this.createNewLicence(elicence, row, author, clubByElicenceName);
       }

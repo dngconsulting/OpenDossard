@@ -74,6 +74,14 @@ describe('ufolep-elicence.utils', () => {
   });
 
   describe('parseUfolepELicence', () => {
+    it('lit le département du club dans son code, à défaut celui du licencié', () => {
+      const departement = '031 - UFOLEP 31';
+      expect(parseUfolepELicence(row({ departement, club: '971602009 - CLUB' })).clubDept).toBe(
+        '971',
+      );
+      expect(parseUfolepELicence(row({ departement, club: 'CLUB SANS CODE' })).clubDept).toBe('31');
+    });
+
     it('lit une licence route adulte', () => {
       expect(parseUfolepELicence(row())).toEqual({
         line: 2,
@@ -83,6 +91,7 @@ describe('ufolep-elicence.utils', () => {
         gender: 'H',
         clubRaw: '002602009 - UNION VELOCIPEDIQUE DE PINON ANIZY',
         clubName: 'UNION VELOCIPEDIQUE DE PINON ANIZY',
+        clubDept: '02',
         dept: '02',
         birthYear: '1959',
         elicenceType: 'ROUTE',

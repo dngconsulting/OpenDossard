@@ -17,6 +17,8 @@ export type UfolepELicence = {
   /** Valeur brute de la colonne club : `002602009 - UNION VELOCIPEDIQUE…`. */
   clubRaw: string;
   clubName: string;
+  /** Département du club, lu dans son code, à défaut celui du licencié. */
+  clubDept: string | undefined;
   dept: string | undefined;
   birthYear: string | undefined;
   elicenceType: UfolepELicenceType | undefined;
@@ -179,6 +181,12 @@ export function parseDepartement(value: string): string | undefined {
   return /^\d+$/.test(match[1]) ? String(Number(match[1])).padStart(2, '0') : match[1];
 }
 
+/** Le code club commence par le département sur 3 chiffres : `002602009 - …` → `02`. */
+export function parseClubDept(value: string): string | undefined {
+  const codeDept = value.match(/^(\d{3})\d{6}\b/)?.[1];
+  return codeDept ? String(Number(codeDept)).padStart(2, '0') : undefined;
+}
+
 /** `002602009 - UNION VELOCIPEDIQUE` → `UNION VELOCIPEDIQUE`. */
 export function parseClubName(value: string): string {
   return value
@@ -202,6 +210,7 @@ export function parseUfolepELicence(row: Record<string, string>, index = 0): Ufo
   // défaut (« 3ème catégorie ») sans signification : on ne la reprend pas.
   const isYoungOnRoad = elicenceType === 'ROUTE' && cateaLabel.startsWith('Jeunes');
   const clubRaw = (row.club ?? '').trim();
+  const dept = parseDepartement(row.departement ?? '');
   const birthYear = (row.date_naissance ?? '').match(/(\d{4})$/)?.[1];
 
   return {
@@ -212,7 +221,8 @@ export function parseUfolepELicence(row: Record<string, string>, index = 0): Ufo
     gender: parseGender(row.sexe ?? ''),
     clubRaw,
     clubName: parseClubName(clubRaw),
-    dept: parseDepartement(row.departement ?? ''),
+    clubDept: parseClubDept(clubRaw) ?? dept,
+    dept,
     birthYear,
     elicenceType,
     etat: (row.etat ?? '').trim(),

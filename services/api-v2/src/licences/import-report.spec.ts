@@ -13,6 +13,7 @@ const row = (overrides: Partial<ImportReportRow>): ImportReportRow => ({
   name: 'DUPONT',
   firstName: 'JEAN',
   club: 'VELO CLUB',
+  clubDept: '31',
   warnings: [],
   ...overrides,
 });
@@ -30,11 +31,66 @@ describe('import-report', () => {
     ]);
 
     expect(csv.split('\r\n')).toEqual([
-      '"ligne";"resultat";"numero_licence";"nom";"prenom";"club";"detail";"avertissements"',
-      '"2";"créée";"031_12345678";"DUPONT";"JEAN";"VELO CLUB";"";""',
-      '"3";"mise à jour";"031_12345678";"DUPONT";"JEAN";"VELO CLUB";"Saison : 2026 → 2027 | Club : A → B";"Genre OD « H » ≠ e-licence « F » | Doublon possible"',
+      '"resultat";"club";"departement_club";"nom";"prenom";"numero_licence";"detail";"avertissements";"ligne"',
+      '"mise à jour";"VELO CLUB";"31";"DUPONT";"JEAN";"031_12345678";"Saison : 2026 → 2027 | Club : A → B";"Genre OD « H » ≠ e-licence « F » | Doublon possible";"3"',
+      '"créée";"VELO CLUB";"31";"DUPONT";"JEAN";"031_12345678";"";"";"2"',
       '',
     ]);
+  });
+
+  /** Numéros de ligne du fichier importé, dans l'ordre du rapport. */
+  const reportedLines = (rows: ImportReportRow[]) =>
+    buildImportReportCsv(rows)
+      .trim()
+      .split('\r\n')
+      .slice(1)
+      .map(line => line.split(';').at(-1)?.replace(/"/g, ''));
+
+  it('trie par résultat au sein d’un club, les lignes ignorées d’abord et le club à la fin', () => {
+    const rows = [
+      row({ line: undefined, result: IMPORT_RESULT.clubLinked }),
+      row({ line: 2, result: IMPORT_RESULT.unchanged }),
+      row({ line: 3, result: IMPORT_RESULT.created }),
+      row({ line: 4, result: IMPORT_RESULT.updated }),
+      row({ line: 5, result: IMPORT_RESULT.skipped }),
+    ];
+    expect(reportedLines(rows)).toEqual(['5', '4', '3', '2', '']);
+    // Les lignes fournies ne sont pas réordonnées.
+    expect(rows[1].line).toBe(2);
+  });
+
+  it('regroupe toutes les lignes d’un club, quel que soit leur résultat', () => {
+    expect(
+      reportedLines([
+        row({ line: 2, club: 'B', result: IMPORT_RESULT.skipped }),
+        row({ line: 3, club: 'A', result: IMPORT_RESULT.unchanged }),
+        row({ line: 4, club: 'B', result: IMPORT_RESULT.updated }),
+        row({ line: 5, club: 'A', result: IMPORT_RESULT.skipped }),
+      ]),
+    ).toEqual(['5', '3', '2', '4']);
+  });
+
+  it('trie par club, nom et prénom, sans tenir compte de la casse ni des accents', () => {
+    expect(
+      reportedLines([
+        row({ line: 2, club: null }),
+        row({ line: 3, club: 'VELO CLUB', name: 'DURAND' }),
+        row({ line: 4, club: 'vélo club', name: 'DUPONT', firstName: 'Zoé' }),
+        row({ line: 5, club: 'VELO CLUB', name: 'Dupont', firstName: 'Éric' }),
+        row({ line: 6, club: 'AS TEST', name: 'ZIDANE' }),
+      ]),
+    ).toEqual(['6', '5', '4', '3', '2']);
+  });
+
+  it('ne mélange pas deux clubs homonymes de départements différents', () => {
+    expect(
+      reportedLines([
+        row({ line: 2, clubDept: '82', name: 'A' }),
+        row({ line: 3, clubDept: '31', name: 'B' }),
+        row({ line: 4, clubDept: '82', name: 'C' }),
+        row({ line: 5, clubDept: '31', name: 'D' }),
+      ]),
+    ).toEqual(['3', '5', '2', '4']);
   });
 
   it('échappe les guillemets, les points-virgules et les retours à la ligne', () => {
@@ -57,12 +113,13 @@ describe('import-report', () => {
       {
         result: IMPORT_RESULT.clubCreated,
         club: 'VELO CLUB',
+        clubDept: '31',
         detail: '031555001 - VELO CLUB',
         warnings: [],
       },
     ]);
     expect(csv.split('\r\n')[1]).toBe(
-      '"";"club créé";"";"";"";"VELO CLUB";"031555001 - VELO CLUB";""',
+      '"club créé";"VELO CLUB";"31";"";"";"";"031555001 - VELO CLUB";"";""',
     );
   });
 

@@ -148,9 +148,9 @@ describe('Import e-licence UFOLEP (e2e)', () => {
       const body = res.body as ImportResultDto;
       expect(body.summary).toMatchObject({ total: 2, created: 0, skipped: 2 });
       expect(body.report.trim().split('\r\n')).toEqual([
-        '"ligne";"resultat";"numero_licence";"nom";"prenom";"club";"detail";"avertissements"',
-        '"2";"ignorée";"12345678";"DUPONT";"Jean";"CLUB INCONNU";"Club ""CLUB INCONNU"" introuvable";""',
-        '"3";"ignorée";"";"SANS";"Numero";"CLUB INCONNU";"Champs obligatoires manquants (numéro, prénom, nom, genre, club elicence ou saison)";""',
+        '"resultat";"club";"departement_club";"nom";"prenom";"numero_licence";"detail";"avertissements";"ligne"',
+        '"ignorée";"CLUB INCONNU";"";"DUPONT";"Jean";"12345678";"Club ""CLUB INCONNU"" introuvable";"";"2"',
+        '"ignorée";"CLUB INCONNU";"";"SANS";"Numero";"";"Champs obligatoires manquants (numéro, prénom, nom, genre, club elicence ou saison)";"";"3"',
       ]);
     });
 
@@ -232,17 +232,17 @@ describe('Import e-licence UFOLEP (e2e)', () => {
     });
     expect(byNumber.get('031_00000003')).toMatchObject({ saison: '2026' });
 
-    // Le rapport reprend les 4 lignes du fichier dans l'ordre, ignorées comprises.
+    // Le rapport reprend les 4 lignes du fichier, triées par club, résultat, nom.
     const report = body.report.trim().split('\r\n').slice(1);
-    expect(report.map(line => line.split(';').slice(0, 3).join(';'))).toEqual([
-      '"2";"créée";"031_00000001"',
-      '"3";"ignorée";"031_00000002"',
-      '"4";"créée";"031_00000003"',
-      '"5";"ignorée";"031_00000004"',
-      '"";"club créé";""',
+    expect(report.map(line => [0, 5, 8].map(i => line.split(';')[i]).join(';'))).toEqual([
+      '"ignorée";"031_00000002";"3"',
+      '"ignorée";"031_00000004";"5"',
+      '"créée";"031_00000001";"2"',
+      '"créée";"031_00000003";"4"',
+      '"club créé";"";""',
     ]);
-    expect(report[1]).toContain(
-      '"MARTIN";"Luc";"VELO CLUB DE TEST";"Licence au statut « Annulée »"',
+    expect(report[0]).toContain(
+      '"VELO CLUB DE TEST";"31";"MARTIN";"Luc";"031_00000002";"Licence au statut « Annulée »"',
     );
   });
 
@@ -285,9 +285,9 @@ describe('Import e-licence UFOLEP (e2e)', () => {
     expect(body.summary).toMatchObject({ updated: 1, created: 0, clubsLinked: 1, clubsCreated: 0 });
     // Rapport : une ligne par licence du fichier, puis les clubs.
     expect(body.report.trim().split('\r\n')).toEqual([
-      '"ligne";"resultat";"numero_licence";"nom";"prenom";"club";"detail";"avertissements"',
-      '"2";"mise à jour";"031_00000001";"DURAND";"Paul";"VELO-CLUB DE TEST";"Numéro : 03100000001 → 031_00000001 | Prénom : PAUL → Paul | Saison : 2026 → 2027 | Catégorie d\'âge : AM 30/39 → AM 40/49";"Catégorie cyclocross OD « 3 » ≠ e-licence « 2 »"',
-      '"";"club lié";"";"";"";"VELO-CLUB DE TEST";"031555001 - VELO CLUB DE TEST";""',
+      '"resultat";"club";"departement_club";"nom";"prenom";"numero_licence";"detail";"avertissements";"ligne"',
+      '"mise à jour";"VELO-CLUB DE TEST";"31";"DURAND";"Paul";"031_00000001";"Numéro : 03100000001 → 031_00000001 | Prénom : PAUL → Paul | Saison : 2026 → 2027 | Catégorie d\'âge : AM 30/39 → AM 40/49";"Catégorie cyclocross OD « 3 » ≠ e-licence « 2 »";"2"',
+      '"club lié";"VELO-CLUB DE TEST";"31";"";"";"";"031555001 - VELO CLUB DE TEST";"";""',
     ]);
 
     const [licence] = await licences();

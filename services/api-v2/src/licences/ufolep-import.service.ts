@@ -49,7 +49,7 @@ const clubKey = (name: string, dept: string | undefined | null): string =>
 type Context = {
   /** Saison en cours à la date du fichier. */
   fileSeason: number;
-  /** Clubs créés ou liés, ajoutés à la fin du rapport. */
+  /** Clubs créés ou liés, ajoutés au rapport. */
   clubRows: ImportReportRow[];
   stamp: string;
   clubsByElicenceName: Map<string, ClubEntity>;
@@ -88,7 +88,7 @@ export class UfolepImportService {
    */
   async importFromFile(buffer: Buffer, author?: string): Promise<ImportResultDto> {
     const { elicences, fileSeason } = this.readELicences(buffer);
-    // Une ligne de rapport par ligne du fichier, dans l'ordre du fichier.
+    // Une ligne de rapport par ligne du fichier.
     const rows: ImportReportRow[] = [];
     const accepted = this.filterELicences(elicences, rows);
     let clubRows: ImportReportRow[] = [];
@@ -104,7 +104,6 @@ export class UfolepImportService {
       clubRows = context.clubRows;
     });
 
-    rows.sort((left, right) => (left.line ?? 0) - (right.line ?? 0));
     const report = [...rows, ...clubRows];
     return {
       saison: String(fileSeason),
@@ -161,6 +160,7 @@ export class UfolepImportService {
       name: elicence.name,
       firstName: elicence.firstName,
       club: elicence.clubName,
+      clubDept: elicence.clubDept,
       warnings: [],
     };
   }
@@ -215,10 +215,7 @@ export class UfolepImportService {
     const known = context.clubsByElicenceName.get(elicence.clubRaw);
     if (known) return known;
 
-    // Le code club commence par le département sur 3 chiffres.
-    const codeDept = elicence.clubRaw.match(/^(\d{3})\d{6}\b/)?.[1];
-    const dept = codeDept ? String(Number(codeDept)).padStart(2, '0') : elicence.dept;
-    const key = clubKey(elicence.clubName, dept);
+    const key = clubKey(elicence.clubName, elicence.clubDept);
 
     let club = context.unlinkedClubsByName.get(key);
     const linked = !!club;
@@ -227,12 +224,13 @@ export class UfolepImportService {
     } else {
       club = new ClubEntity();
       club.longName = elicence.clubName;
-      club.dept = dept as string;
+      club.dept = elicence.clubDept as string;
       club.fede = Federation.UFOLEP;
     }
     context.clubRows.push({
       result: linked ? IMPORT_RESULT.clubLinked : IMPORT_RESULT.clubCreated,
       club: club.longName,
+      clubDept: club.dept,
       detail: elicence.clubRaw,
       warnings: [],
     });
@@ -285,6 +283,7 @@ export class UfolepImportService {
     const row = this.reportRow(elicence);
     const club = this.resolveClub(elicence, context);
     row.club = club.longName;
+    row.clubDept = club.dept || elicence.clubDept;
     const existing = this.findExisting(elicence, row, context);
     if (existing) this.updateLicence(existing, elicence, club, row, context);
     else this.createLicence(elicence, club, row, context);
