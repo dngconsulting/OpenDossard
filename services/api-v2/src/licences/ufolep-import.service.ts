@@ -99,6 +99,7 @@ export class UfolepImportService {
       for (const elicence of accepted) {
         rows.push(this.importELicence(elicence, context));
       }
+      this.nameSkippedClubs(rows, elicences, context);
       await manager.save([...context.clubsToSave], { chunk: SAVE_CHUNK });
       await manager.save(context.licencesToSave, { chunk: SAVE_CHUNK });
       clubRows = context.clubRows;
@@ -240,6 +241,29 @@ export class UfolepImportService {
     context.clubsByElicenceName.set(elicence.clubRaw, club);
     context.clubsToSave.add(club);
     return club;
+  }
+
+  /**
+   * Les lignes ignorées portent le nom de club du fichier : on leur donne celui
+   * d'OD quand le club existe, pour que le rapport garde un bloc par club.
+   * Rien n'est lié ni créé.
+   */
+  private nameSkippedClubs(
+    rows: ImportReportRow[],
+    elicences: UfolepELicence[],
+    context: Context,
+  ): void {
+    const elicenceByLine = new Map(elicences.map(elicence => [elicence.line, elicence]));
+    for (const row of rows) {
+      const elicence = row.line === undefined ? undefined : elicenceByLine.get(row.line);
+      if (!elicence || row.result !== IMPORT_RESULT.skipped) continue;
+      const club =
+        context.clubsByElicenceName.get(elicence.clubRaw) ??
+        context.unlinkedClubsByName.get(clubKey(elicence.clubName, elicence.clubDept));
+      if (!club) continue;
+      row.club = club.longName;
+      row.clubDept = club.dept || row.clubDept;
+    }
   }
 
   /** Le numéro de licence est la seule clé de rapprochement. */

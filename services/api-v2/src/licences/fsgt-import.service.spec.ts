@@ -13,6 +13,7 @@ const CSV = [
 describe('FsgtImportService — catégorie d’âge selon la saison de la licence', () => {
   let saved: LicenceEntity[];
   let stored: LicenceEntity[];
+  let clubs: ClubEntity[];
   let service: FsgtImportService;
 
   beforeEach(() => {
@@ -20,6 +21,14 @@ describe('FsgtImportService — catégorie d’âge selon la saison de la licenc
     jest.useFakeTimers().setSystemTime(new Date('2026-12-12'));
     saved = [];
     stored = [];
+    clubs = [
+      {
+        elicenceName: 'VC TEST',
+        longName: 'Vélo Club Test',
+        dept: '31',
+        fede: Federation.FSGT,
+      } as ClubEntity,
+    ];
     const licenceRepository = {
       find: jest.fn(() => Promise.resolve(stored)),
       // Repli par nom + année de naissance : personne d'autre en base.
@@ -34,16 +43,7 @@ describe('FsgtImportService — catégorie d’âge selon la saison de la licenc
       }),
     } as unknown as Repository<LicenceEntity>;
     const clubRepository = {
-      find: jest.fn(() =>
-        Promise.resolve([
-          {
-            elicenceName: 'VC TEST',
-            longName: 'Vélo Club Test',
-            dept: '31',
-            fede: Federation.FSGT,
-          },
-        ]),
-      ),
+      find: jest.fn(() => Promise.resolve(clubs)),
     } as unknown as Repository<ClubEntity>;
     service = new FsgtImportService(licenceRepository, clubRepository);
   });
@@ -131,6 +131,37 @@ describe('FsgtImportService — catégorie d’âge selon la saison de la licenc
     const { report } = await service.importFromCsv(Buffer.from(csv));
 
     expect(report).toContain('"Vélo Club Test";"31";"CONNU";"Léo"');
+  });
+
+  it('rapport : une ligne ignorée porte le nom OD du club connu, comme les autres lignes du club', async () => {
+    const csv = [
+      'Code adhérent;Nom;Prénom;Genre;Saison;Nom Club',
+      ';SANS;Numéro;M;2027;VC TEST',
+    ].join('\n');
+
+    const { report } = await service.importFromCsv(Buffer.from(csv));
+
+    expect(report).toContain('"ignorée";"Vélo Club Test";"31";"SANS"');
+  });
+
+  it('rapport : club OD sans département, celui du fichier est conservé', async () => {
+    clubs = [{ longName: 'Vélo Club Test', fede: Federation.FSGT } as ClubEntity];
+    stored = [
+      {
+        licenceNumber: '1',
+        name: 'CONNU',
+        firstName: 'Léo',
+        club: 'Vélo Club Test',
+      } as LicenceEntity,
+    ];
+    const csv = [
+      'Code adhérent;Nom;Prénom;Genre;Saison;Nom Club;Code Comité Départemental',
+      '1;CONNU;Léo;M;2027;CLUB ABSENT;82',
+    ].join('\n');
+
+    const { report } = await service.importFromCsv(Buffer.from(csv));
+
+    expect(report).toContain('"Vélo Club Test";"82";"CONNU";"Léo"');
   });
 
   it('lit un export Windows-1252 : accents des en-têtes et des noms conservés', async () => {

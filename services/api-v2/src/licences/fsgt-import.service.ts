@@ -86,7 +86,8 @@ export class FsgtImportService {
         licenceNumber: elicence.licenceNumber,
         name: elicence.name,
         firstName: elicence.firstName,
-        club: elicence.elicenceClubName,
+        // Le nom OD dès que le club est connu : le rapport est groupé par club.
+        club: knownClub?.longName ?? elicence.elicenceClubName,
         // Club inconnu d'OD : le comité départemental du fichier.
         clubDept: knownClub?.dept || (elicence.dept && formatDepartement(elicence.dept)),
         warnings: [],
@@ -138,7 +139,7 @@ export class FsgtImportService {
           const sameName = allClubs.filter(
             club => club.fede === Federation.FSGT && club.longName === row.club,
           );
-          if (sameName.length === 1) row.clubDept = sameName[0].dept;
+          if (sameName.length === 1) row.clubDept = sameName[0].dept || row.clubDept;
         }
       } else {
         await this.createNewLicence(elicence, row, author, clubByElicenceName);

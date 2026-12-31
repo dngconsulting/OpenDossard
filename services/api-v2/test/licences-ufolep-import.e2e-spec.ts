@@ -246,6 +246,38 @@ describe('Import e-licence UFOLEP (e2e)', () => {
     );
   });
 
+  it('rapport : une ligne ignorée porte le nom OD du club, lié ou non à l’e-licence', async () => {
+    await dataSource.getRepository(ClubEntity).save([
+      {
+        longName: 'NOM OD DU CLUB',
+        dept: '31',
+        fede: Federation.UFOLEP,
+        elicenceName: '031555001 - VELO CLUB DE TEST',
+      },
+      { longName: 'AUTRE-CLUB', dept: '31', fede: Federation.UFOLEP },
+    ]);
+
+    const res = await importFile([
+      elicence({ code_adherent: '031_00000001', 'Nom prenom': 'DURAND Paul' }),
+      elicence({ code_adherent: '031_00000002', 'Nom prenom': 'MARTIN Luc', etat: 'Annulée' }),
+      elicence({
+        code_adherent: '031_00000003',
+        'Nom prenom': 'PETIT Léa',
+        etat: 'Annulée',
+        club: '031555002 - AUTRE CLUB',
+      }),
+    ]).expect(201);
+
+    const report = (res.body as ImportResultDto).report.trim().split('\r\n').slice(1);
+    expect(report.map(line => line.split(';').slice(0, 4).join(';'))).toEqual([
+      '"ignorée";"AUTRE-CLUB";"31";"PETIT"',
+      '"ignorée";"NOM OD DU CLUB";"31";"MARTIN"',
+      '"créée";"NOM OD DU CLUB";"31";"DURAND"',
+    ]);
+    // Une ligne ignorée ne lie pas son club.
+    expect((await clubs()).find(club => club.longName === 'AUTRE-CLUB')?.elicenceName).toBeNull();
+  });
+
   it('refuse le fichier en bloc et n’enregistre rien si une ligne est hors format', async () => {
     const res = await importFile([
       elicence({ code_adherent: '031_00000001', 'Nom prenom': 'DURAND Paul' }),
