@@ -4,6 +4,7 @@ import {
   CalendarDays,
   ChevronRight,
   Heart,
+  IdCard,
   Loader2,
   Lock,
   Save,
@@ -11,6 +12,7 @@ import {
 import { useState } from 'react';
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 
+import { ClubLinkCard } from '@/components/clubs/ClubLinkCard';
 import { ClubManagers } from '@/components/clubs/ClubManagers';
 import { LastModificationInfo } from '@/components/common/LastModificationInfo';
 import { ClubForm } from '@/components/forms/ClubForm';
@@ -77,6 +79,10 @@ export default function ClubDetailPage() {
   const competitionCount = references?.competitionCount ?? 0;
   const competitionsHref = club
     ? `/competitions?${new URLSearchParams({ club: club.longName }).toString()}`
+    : undefined;
+  // Même principe pour les licences : recherche partielle sur le nom du club.
+  const licencesHref = club
+    ? `/licences?${new URLSearchParams({ club: club.longName.trim() }).toString()}`
     : undefined;
 
   const handleSuccess = (created?: ClubType) => {
@@ -248,15 +254,14 @@ export default function ClubDetailPage() {
         deptLocked={!canChangeDept}
       />
       {clubId !== undefined && <ClubManagers clubId={clubId} />}
+      {licencesHref && <ClubLinkCard to={licencesHref} icon={IdCard} title="Liste des licenciés" />}
       {competitionsHref && competitionCount > 0 && (
-        <div className="mt-6">
-          <Button asChild variant="link" className="px-0">
-            <Link to={competitionsHref}>
-              <CalendarDays className="h-4 w-4" />
-              Liste des compétitions organisées par ce club ({competitionCount})
-            </Link>
-          </Button>
-        </div>
+        <ClubLinkCard
+          to={competitionsHref}
+          icon={CalendarDays}
+          title="Liste des compétitions organisées par ce club"
+          count={competitionCount}
+        />
       )}
       <LastModificationInfo author={club?.author} lastChanged={club?.lastChanged} className="mt-6" />
     </Layout>
