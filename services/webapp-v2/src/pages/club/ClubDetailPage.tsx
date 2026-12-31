@@ -1,9 +1,7 @@
 import {
-  AlertCircle,
   ArrowLeft,
   CalendarDays,
   ChevronRight,
-  Heart,
   IdCard,
   Loader2,
   Lock,
@@ -12,11 +10,11 @@ import {
 import { useState } from 'react';
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 
+import { ClubHelloAssoCard } from '@/components/clubs/ClubHelloAssoCard';
 import { ClubLinkCard } from '@/components/clubs/ClubLinkCard';
 import { ClubManagers } from '@/components/clubs/ClubManagers';
 import { LastModificationInfo } from '@/components/common/LastModificationInfo';
 import { ClubForm } from '@/components/forms/ClubForm';
-import { HelloAssoCashInStatus } from '@/components/HelloAssoCashInStatus';
 import { HelloAssoConnectButton } from '@/components/HelloAssoConnectButton';
 import { HelloAssoUnlinkButton } from '@/components/HelloAssoUnlinkButton';
 import Layout from '@/components/layout/Layout';
@@ -65,13 +63,6 @@ export default function ClubDetailPage() {
     (linkedManagers.length === 1 && linkedManagers[0].id === currentUser?.id);
   const isLinkedToHelloAsso = helloAssoStatus?.linked === true;
   const linkedSlug = helloAssoStatus?.linked ? helloAssoStatus.slug : undefined;
-  const linkedAtDate = helloAssoStatus?.linked
-    ? new Date(helloAssoStatus.linkedAt).toLocaleDateString('fr-FR')
-    : undefined;
-  const refreshExpiresDate = helloAssoStatus?.linked
-    ? new Date(helloAssoStatus.refreshTokenExpiresAt).toLocaleDateString('fr-FR')
-    : undefined;
-  const isHelloAssoExpired = helloAssoStatus?.linked === true && helloAssoStatus.expired === true;
   const [isPending, setIsPending] = useState(false);
   // Lien vers les épreuves du club, uniquement s'il en organise : la page
   // compétitions filtre par nom de club (`club=` = ILIKE sur longName) et le
@@ -179,70 +170,8 @@ export default function ClubDetailPage() {
           </div>
         </div>
       )}
-      {helloAssoStatus?.linked && (
-        <div className="mb-4">
-          <HelloAssoCashInStatus
-            clubId={clubId}
-            slug={helloAssoStatus.slug}
-            isCashInCompliant={helloAssoStatus.isCashInCompliant}
-          />
-        </div>
-      )}
-      {isLinkedToHelloAsso && (
-        <div
-          className={
-            isHelloAssoExpired
-              ? 'mb-4 flex items-start gap-3 rounded-md border border-red-300 bg-red-50 p-3 text-sm text-red-900 dark:border-red-800 dark:bg-red-950/30 dark:text-red-200'
-              : 'mb-4 flex items-start gap-3 rounded-md border border-green-300 bg-green-50 p-3 text-sm text-green-900 dark:border-green-800 dark:bg-green-950/30 dark:text-green-200'
-          }
-        >
-          <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
-          <div className="space-y-1">
-            {isHelloAssoExpired ? (
-              <>
-                <div>
-                  <strong>Liaison HelloAsso expirée{linkedSlug ? ` (${linkedSlug})` : ''}.</strong>{' '}
-                  Les paiements en ligne ne fonctionneront plus tant que la liaison n&apos;est pas
-                  renouvelée.
-                </div>
-                <div className="text-xs">
-                  Connecté le <strong>{linkedAtDate}</strong>. Refresh token expiré depuis le{' '}
-                  <strong>{refreshExpiresDate}</strong>.
-                </div>
-                <div>
-                  Cliquez sur <strong>Lier à HelloAsso</strong> pour restaurer la liaison.
-                </div>
-              </>
-            ) : (
-              <>
-                <div>
-                  <strong>
-                    Édition désactivée — ce club est lié à HelloAsso
-                    {linkedSlug ? ` (${linkedSlug})` : ''}.
-                  </strong>{' '}
-                  Cliquez sur <strong>Délier</strong> pour reprendre la main. La liaison est
-                  réversible via la mire.
-                </div>
-                <div className="text-xs">
-                  Connecté le <strong>{linkedAtDate}</strong>. Renouvellement automatique avant le{' '}
-                  <strong>{refreshExpiresDate}</strong>.
-                </div>
-              </>
-            )}
-          </div>
-        </div>
-      )}
-      {isLinkedToHelloAsso && (
-        <div className="mb-4 flex items-start gap-3 rounded-md border border-green-300 bg-green-50 p-3 text-sm text-green-900 dark:border-green-800 dark:bg-green-950/30 dark:text-green-200">
-          <Heart className="mt-0.5 h-4 w-4 shrink-0" />
-          <div>
-            HelloAsso aide les associations à collecter des paiements en ligne et propose ses
-            services gratuitement. Elle prend à sa charge tous les frais de transaction pour que
-            vous puissiez bénéficier de la totalité des sommes versées par vos publics, sans frais.
-            Les contributions volontaires laissées par ces derniers sont leur unique source de
-            revenus.
-          </div>
-        </div>
+      {clubId !== undefined && helloAssoStatus?.linked && (
+        <ClubHelloAssoCard clubId={clubId} status={helloAssoStatus} />
       )}
       <ClubForm
         club={club}

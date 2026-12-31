@@ -14,7 +14,7 @@ import type { FormValues } from '../types';
  * Toggle "Paiement en ligne via HelloAsso" — visible uniquement si le club
  * organisateur a une liaison HelloAsso (ligne `helloasso_details` existante).
  * Si la liaison est expirée (refresh_token > 30j), affiche un warning incitant
- * l'admin à re-passer par la mire avant que des coureurs essaient de payer.
+ * l'admin à re-passer par la mire (les paiements, eux, ne sont pas bloqués).
  *
  * Verrou de conformité : le switch ne peut passer à ON que si le compte
  * HelloAsso du club est vérifié (`isCashInCompliant === true`, `null` compris

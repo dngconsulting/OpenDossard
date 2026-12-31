@@ -13,15 +13,16 @@ import { HelloAssoCashInStatus } from '@/components/HelloAssoCashInStatus';
  * Rendu (si le club est lié) :
  *  - Statut de vérification du compte HelloAsso (`isCashInCompliant`) avec le
  *    bouton « Rafraîchir le statut » (`HelloAssoCashInStatus`).
- *  - Liaison : rouge si expirée (refresh token > 30j), sinon vert (simple notice) avec
+ *  - Liaison : orange si expirée (refresh token > 30j ; les paiements, faits avec
+ *    le token partenaire, continuent de fonctionner), sinon vert (simple notice) avec
  *    « Connecté le X. Renouvellement automatique avant le Y. » (job de refresh des tokens).
 
  *
  * Ne rend rien si le club n'est pas lié.
  */
 
-const RED_BANNER =
-  'flex items-start gap-3 rounded-md border border-red-300 bg-red-50 p-3 text-sm text-red-900 dark:border-red-800 dark:bg-red-950/30 dark:text-red-200';
+const AMBER_BANNER =
+  'flex items-start gap-3 rounded-md border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900 dark:border-amber-800 dark:bg-amber-950/30 dark:text-amber-200';
 const GREEN_BANNER =
   'flex items-start gap-3 rounded-md border border-green-300 bg-green-50 p-3 text-sm text-green-900 dark:border-green-800 dark:bg-green-950/30 dark:text-green-200';
 
@@ -59,17 +60,19 @@ export function HelloAssoStatusNotices({
         isCashInCompliant={status.isCashInCompliant}
       />
 
-      <div className={isExpired ? RED_BANNER : GREEN_BANNER}>
+      <div className={isExpired ? AMBER_BANNER : GREEN_BANNER}>
         <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
         <div className="space-y-1">
           {isExpired ? (
             <>
               <div>
-                <strong>Liaison HelloAsso expirée{slug ? ` (${slug})` : ''}.</strong> Les paiements
-                en ligne ne fonctionneront plus tant que la liaison n&apos;est pas renouvelée.
+                <strong>Liaison HelloAsso expirée{slug ? ` (${slug})` : ''}.</strong> Cela ne
+                bloque pas les paiements en ligne, mais le statut de vérification du compte ne peut
+                plus être mis à jour tant que la liaison n&apos;est pas rétablie depuis la fiche du
+                club.
               </div>
               <div className="text-xs">
-                Connecté le <strong>{linkedAtDate}</strong>. Refresh token expiré depuis le{' '}
+                Connecté le <strong>{linkedAtDate}</strong>. Liaison expirée depuis le{' '}
                 <strong>{refreshExpiresDate}</strong>.
               </div>
             </>

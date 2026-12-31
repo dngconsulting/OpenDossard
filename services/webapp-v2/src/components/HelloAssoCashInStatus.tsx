@@ -49,26 +49,32 @@ export function HelloAssoCashInStatus({ clubId, slug, isCashInCompliant }: Hello
               : 'Statut de vérification du compte HelloAsso inconnu : rafraîchissez-le avant d’activer le paiement en ligne.'}
         </p>
         <div className="flex flex-wrap gap-2">
-          {isCashInCompliant === false && (
-            <Button asChild variant="outline" size="sm">
-              <a
-                href={`https://admin.helloasso.com/${slug}/verification`}
-                target="_blank"
-                rel="noopener noreferrer"
-              >
-                <ExternalLink className="h-4 w-4" />
-                Vérifier mon compte HelloAsso
-              </a>
-            </Button>
-          )}
-          {clubId != null && <RefreshButton clubId={clubId} />}
+          {isCashInCompliant === false && <HelloAssoVerifyAccountButton slug={slug} />}
+          {clubId != null && <HelloAssoRefreshStatusButton clubId={clubId} />}
         </div>
       </div>
     </div>
   );
 }
 
-function RefreshButton({ clubId }: { clubId: number }) {
+/** Lien vers la vérification du compte de l'association chez HelloAsso. */
+export function HelloAssoVerifyAccountButton({ slug }: { slug: string }) {
+  return (
+    <Button asChild variant="outline" size="sm">
+      <a
+        href={`https://admin.helloasso.com/${slug}/verification`}
+        target="_blank"
+        rel="noopener noreferrer"
+      >
+        <ExternalLink className="h-4 w-4" />
+        Vérifier mon compte HelloAsso
+      </a>
+    </Button>
+  );
+}
+
+/** Relit chez HelloAsso le statut de vérification du compte. */
+export function HelloAssoRefreshStatusButton({ clubId }: { clubId: number }) {
   const mutation = useRefreshCashInCompliance(clubId);
   return (
     <Button
