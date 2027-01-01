@@ -1,7 +1,7 @@
 {
   "name": "backoffice-v2",
   "private": true,
-  "version": "3.0.186",
+  "version": "3.0.187",
   "type": "module",
   "pnpm": {
     "onlyBuiltDependencies": [
