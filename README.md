@@ -7,7 +7,7 @@
 
 ### Le dossard digital pour vos épreuves sportives
 
-Plateforme open source de gestion d'épreuves cyclistes — engagements, résultats, classements et statistiques multi-fédérations.
+Plateforme de gestion d'épreuves cyclistes — engagements, résultats, classements et statistiques multi-fédérations.
 
 [**Site web**](https://www.opendossard.com) · [**Contact**](mailto:contact@opendossard.com)
 
@@ -31,7 +31,7 @@ Plateforme open source de gestion d'épreuves cyclistes — engagements, résult
 - [Stack technique](#stack-technique)
 - [Démarrage rapide](#démarrage-rapide)
 - [Déploiement](#déploiement)
-- [Licence & contact](#licence--contact)
+- [Contact](#contact)
 
 ---
 
@@ -179,9 +179,9 @@ En mode `release=no`, les jobs release et build sont skippés et l'image `:lates
 
 ---
 
-## Licence & contact
+## Contact
 
-Projet open source sous licence **MIT** maintenu par **DNG Consulting**. Pour toute question, suggestion ou contribution :
+Projet maintenu par **DNG Consulting**. Pour toute question ou suggestion :
 
 - **Contact** : [contact@opendossard.com](mailto:contact@opendossard.com)
 - **Site** : [www.opendossard.com](https://www.opendossard.com)
